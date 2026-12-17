@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Reads the SIR Oracle Data Pump export and copies its tables into Postgres schema sir_raw.
+#
+# usage: oracle/oracle.sh start | import | export | load | stop
+#   start   run a local Oracle Free container with the dump mounted read-only
+#   import  impdp the tables listed in oracle/tables.txt into schema SIRDBA1
+#   export  write one CSV + one Postgres DDL file per table into $OUT_DIR
+#   load    create schema sir_raw in Postgres and \copy every CSV into it
+#   stop    remove the container (the dump is never modified)
+#
+# env: DUMP_FILE (required for start), ORACLE_PASSWORD (required), TABLES_FILE,
+#      OUT_DIR (default ./out), PGHOST/PGPORT/PGDATABASE/PGUSER (load)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CONTAINER=sir-oracle
+IMAGE=gvenzl/oracle-free:23-slim-faststart
+OUT_DIR="${OUT_DIR:-$HERE/../out}"
+: "${ORACLE_PASSWORD:?set ORACLE_PASSWORD}"
+
+ora_sql() {  # run SQL*Plus as SYSTEM inside the container, reading SQL from stdin
+  docker exec -i -e NLS_LANG=AMERICAN_AMERICA.AL32UTF8 "$CONTAINER" \
+    sqlplus -s -L "system/${ORACLE_PASSWORD}@//localhost/FREEPDB1"
+}
+
+tables() { grep -vE '^\s*(#|$)' "${TABLES_FILE:-$HERE/tables.txt}"; }
+
+case "${1:-}" in
+  start)
+    : "${DUMP_FILE:?set DUMP_FILE to the .dmp path}"
+    mkdir -p "$OUT_DIR"
+    docker run -d --name "$CONTAINER" \
+      -e ORACLE_PASSWORD="$ORACLE_PASSWORD" \
+      -v "$DUMP_FILE:/dumps/sir.dmp:ro" \
+      -v "$(cd "$OUT_DIR" && pwd):/out" \
+      "$IMAGE" >/dev/null
+    echo "waiting for Oracle..."
+    until docker logs "$CONTAINER" 2>&1 | grep -q "DATABASE IS READY TO USE"; do sleep 5; done
+    echo "Oracle ready"
+    ;;
+
+  import)
+    ora_sql <<SQL
+WHENEVER SQLERROR EXIT FAILURE
+CREATE OR REPLACE DIRECTORY sir_dump AS '/dumps';
+CREATE OR REPLACE DIRECTORY sir_out AS '/out';
+DECLARE n INT; BEGIN
+  SELECT count(*) INTO n FROM dba_users WHERE username = 'SIRDBA1';
+  IF n = 0 THEN EXECUTE IMMEDIATE 'CREATE USER sirdba1 IDENTIFIED BY "${ORACLE_PASSWORD}" QUOTA UNLIMITED ON users'; END IF;
+END;
+/
+EXIT
+SQL
+    list=$(tables | sed "s/.*/'&'/" | paste -sd, -)
+    impdp() {  # $1 = content, $2 = table_exists_action
+      docker exec -i "$CONTAINER" bash -c 'cat > /tmp/sir.par' <<PAR
+directory=sir_dump
+dumpfile=sir.dmp
+logfile=sir_out:impdp-$1.log
+schemas=SIRDBA1
+include=TABLE:"IN ($list)"
+exclude=GRANT,REF_CONSTRAINT,INDEX
+transform=segment_attributes:n
+content=$1
+table_exists_action=$2
+PAR
+      docker exec "$CONTAINER" impdp "system/${ORACLE_PASSWORD}@//localhost/FREEPDB1" parfile=/tmp/sir.par
+    }
+    # The dump is WE8MSWIN1252 and this database is AL32UTF8: accented text grows
+    # in bytes, so VARCHAR2(n BYTE) rejects rows. Create the tables first, switch
+    # every VARCHAR2 column to CHAR semantics, then load the data.
+    impdp metadata_only replace
+    ora_sql <<'SQL'
+WHENEVER SQLERROR EXIT FAILURE
+BEGIN
+  FOR c IN (SELECT table_name, column_name, char_length FROM dba_tab_columns
+            WHERE owner = 'SIRDBA1' AND data_type = 'VARCHAR2' AND char_used = 'B') LOOP
+    EXECUTE IMMEDIATE 'ALTER TABLE sirdba1."' || c.table_name || '" MODIFY ("'
+      || c.column_name || '" VARCHAR2(' || c.char_length || ' CHAR))';
+  END LOOP;
+END;
+/
+EXIT
+SQL
+    impdp data_only append
+    ;;
+
+  export)
+    # LONG / LONG RAW columns are skipped: only IMX_PAGINA.ANOTACIONES has one
+    # (299 of 20M rows) and the migration never reads it.
+    for t in $(tables); do
+      lower=$(echo "$t" | tr 'A-Z' 'a-z')
+      echo "exporting $t"
+      cols=$(ora_sql <<SQL
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767
+SELECT listagg(lower(column_name), ',') WITHIN GROUP (ORDER BY column_id) FROM dba_tab_columns
+WHERE owner = 'SIRDBA1' AND table_name = '$t' AND data_type NOT LIKE 'LONG%';
+EXIT
+SQL
+)
+      cols=$(echo "$cols" | tr -d '[:space:]')
+      # Postgres DDL: every column as text, same order as the CSV.
+      echo "CREATE TABLE sir_raw.$lower ($(echo "$cols" | sed 's/,/ text, /g') text);" > "$OUT_DIR/$lower.ddl.sql"
+      ora_sql <<SQL >/dev/null
+SET MARKUP CSV ON QUOTE ON
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON ARRAYSIZE 5000
+ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS';
+ALTER SESSION SET NLS_NUMERIC_CHARACTERS = '.,';
+SPOOL /out/$lower.csv
+SELECT $cols FROM sirdba1.$t;
+SPOOL OFF
+EXIT
+SQL
+      echo "  csv lines: $(wc -l < "$OUT_DIR/$lower.csv" | tr -d ' ')"
+    done
+    ;;
+
+  load)
+    psql -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS sir_raw"
+    for t in $(tables); do
+      lower=$(echo "$t" | tr 'A-Z' 'a-z')
+      echo "loading $lower"
+      psql -X -v ON_ERROR_STOP=1 -q \
+        -c "DROP TABLE IF EXISTS sir_raw.$lower" \
+        -f "$OUT_DIR/$lower.ddl.sql" \
+        -c "\\copy sir_raw.$lower FROM '$OUT_DIR/$lower.csv' WITH (FORMAT csv)" \
+        -c "SELECT '  rows: ' || count(*) FROM sir_raw.$lower" -At
+    done
+    ;;
+
+  stop)
+    docker rm -f "$CONTAINER"
+    ;;
+
+  *)
+    sed -n '2,12p' "$0"; exit 1 ;;
+esac
