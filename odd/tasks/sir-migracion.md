@@ -19,7 +19,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T1 | S1, S2 | inline | done, commit `fd8956e2` (ifreo-back) | ifreo-back: V282 drops sirdba1_migracion routines and matviews; SIR removed from `FlywayDataInitializer` and `application.properties.example`. V282 tested on scratch DB (no schema, first run, idempotent rerun, table kept, foreign dependency blocks drop). Compile OK with JDK 21. |
 | T2 | S3 | inline | done | Dump identified as expdp 11.2 SIRDBA1. |
 | T3 | S3 | inline | done | Export the SIR tables from local Oracle to local Postgres schema `sirdba1` (CSV + `\copy`). |
-| T4 | S4 | inline | pending | Data-quality profiling (Fase 0) on local data. |
+| T4 | S4 | inline | done | Data-quality profiling (Fase 0) on local data. |
 | T5 | S2, S4 | inline | pending | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`, control tables (`lote`, `migracion`, `incidencias`). |
 | T6 | S4 | inline | pending | Typed staging + bulk validation + act equivalences. |
 | T7 | S4 | inline | pending | Set-based, idempotent load per section (I–VI, operations I–VII, IX), documents. |
@@ -41,4 +41,13 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 - **L11** (2026-12-17): First impdp rejected 3 rows (ORA-12899): dump is WE8MSWIN1252, Oracle Free is AL32UTF8, accented text grows in bytes. Fix: import metadata, switch VARCHAR2 to CHAR semantics, then import data; indexes, grants and ref constraints excluded (a functional index blocked the column change; grants/FKs point to objects not imported). Result: all rows imported, 0 errors.
 - **L12** (2026-12-17): Export to CSV + load into local database `sir_local`, schema `sir_raw` (all columns `text`): counts equal Oracle for all 13 tables — IMXOPERACION 408,863; IMXLIBROS01 454,848; IMXHIPOTECAS 113,295; IMXARRENDAMIENTO 336; IMXAC 14,094; IMXRESOLUCIONES 8,310; IMXPLANESTATAL 28; IMXCERTIFICADOS 40; IMXCOMERCIO 83,419; IMXINDICE 81; IMX_DOCUMENTO 3,714,160; IMX_PAGINA 20,134,313; IMX_VOLUMEN 14,024. Export 1m36s, load 53s, CSV 2.4 GB in git-ignored `out/`.
 - **L13** (2026-12-17): Decision: `IMX_PAGINA.ANOTACIONES` (LONG RAW, 299 of 20M rows non-null) is not exported; the migration only reads page file paths. Finding for Fase 0: 4,066 IMXOPERACION.ADQUIRIENTES values contain `Ã`/`Â` already in Oracle (likely double-encoded at capture), preserved as-is.
-- **Next:** profiling (T4) on `sir_local.sir_raw`.
+- **L14** (2026-12-17): Fase 0 profile (`sql/fase0_perfilado.sql`, output `out/fase0_perfil.txt`, ~1 min). Findings:
+  - F1 Dates with 2-digit year (rejected by the old rule): IMXLIBROS01 finscripcion 142,528, fprelacion 62,415, finstrumento 23,419. Also year < 1900 (4,451 in IMXHIPOTECAS), non-existent dates (00/00/1995), future dates (2066, 2983), free text ("01 DE FEBRERO 1937").
+  - F2 Antecedents: of the well-formed ones that match, 381,186 point to exactly 1 record, 203,920 to several records (ambiguous `tomo;registro`), 57,383 to placeholder tomo/registro `0`. Malformed: 59,049. Not found: 27,052. H13 linking needs a rule for ambiguous keys.
+  - F3 `tomo;registro` is not unique per section (section 1: 125,468 repeated keys); IMXOPERACION has 241,406 rows with empty tomo or registro.
+  - F4 `activo` is `N` in practically every row; the old migration ignores it (always TRUE).
+  - F5 Notario: `0` (foreign notary) 25,219; non-numeric 55. Monto: 124 invalid (e.g. `-2`). Exempt folios EX/EZ: 15,327.
+  - F6 Double-encoded text (Ã/Â): 43,000+ rows, mostly IMXOPERACION and IMXLIBROS01.
+  - F7 Documents: 3.7M; ~13k reference a non-existent record (many `id_gabinete = -1`); ~33k documents without pages; every page volume exists. USR_GRALES (31 docs) has no register table.
+  - F8 IMXOPERACION has 65 rows with `tipo_caso` outside 1-9/1001-1009 (e.g. "COMPRA VENTA PRIVADA").
+- **Next:** decisions on F1 (2-digit years) and F2 (ambiguous antecedents), then T5.
