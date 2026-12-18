@@ -21,6 +21,7 @@ cp -n /dev/null local.env   # then set ORACLE_PASSWORD and DUMP_FILE (git-ignore
 set -a; . ./local.env; set +a
 export PGHOST=localhost PGDATABASE=sir_local   # createdb sir_local first
 oracle/oracle.sh start && oracle/oracle.sh import && oracle/oracle.sh export && oracle/oracle.sh load
+oracle/oracle.sh import all   # optional: every other dump table, only to browse in Oracle
 psql -X -f sql/fase0_perfilado.sql            # data-quality profile, read-only
 oracle/oracle.sh stop
 ```

@@ -4,6 +4,7 @@
 # usage: oracle/oracle.sh start | import | export | load | stop
 #   start   run a local Oracle Free container with the dump mounted read-only
 #   import  impdp the tables listed in oracle/tables.txt into schema SIRDBA1
+#           (import all: every other table in the dump, to browse it in Oracle)
 #   export  write one CSV + one Postgres DDL file per table into $OUT_DIR
 #   load    create schema sir_raw in Postgres and \copy every CSV into it
 #   stop    remove the container (data stays in volume sir-oracle-data)
@@ -56,13 +57,18 @@ GRANT CREATE SESSION TO sirdba1;
 EXIT
 SQL
     list=$(tables | sed "s/.*/'&'/" | paste -sd, -)
+    filter="include=TABLE:\"IN ($list)\""
+    # 'all' skips the listed tables (already loaded) and Data Pump's own job tables.
+    mode=""; [ "${2:-}" = all ] && mode=-all && filter="include=TABLE
+exclude=TABLE:\"IN ($list)\"
+exclude=TABLE:\"LIKE 'SYS_EXPORT%'\""
     impdp() {  # $1 = content, $2 = table_exists_action
       docker exec -i "$CONTAINER" bash -c 'cat > /tmp/sir.par' <<PAR
 directory=sir_dump
 dumpfile=sir.dmp
-logfile=sir_out:impdp-$1.log
+logfile=sir_out:impdp-$1${mode}.log
 schemas=SIRDBA1
-include=TABLE:"IN ($list)"
+$filter
 exclude=GRANT,REF_CONSTRAINT,INDEX,TRIGGER
 transform=segment_attributes:n
 content=$1
@@ -78,9 +84,29 @@ PAR
 WHENEVER SQLERROR EXIT FAILURE
 BEGIN
   FOR c IN (SELECT table_name, column_name, char_length FROM dba_tab_columns
-            WHERE owner = 'SIRDBA1' AND data_type = 'VARCHAR2' AND char_used = 'B') LOOP
+            WHERE owner = 'SIRDBA1' AND data_type = 'VARCHAR2' AND char_used = 'B'
+              AND table_name IN (SELECT table_name FROM dba_tables WHERE owner = 'SIRDBA1')) LOOP
     EXECUTE IMMEDIATE 'ALTER TABLE sirdba1."' || c.table_name || '" MODIFY ("'
       || c.column_name || '" VARCHAR2(' || c.char_length || ' CHAR))';
+  END LOOP;
+END;
+/
+EXIT
+SQL
+    # A VARCHAR2 stays capped at 4000 bytes even in CHAR semantics: in 'all' mode,
+    # turn 4000-char columns into CLOB (tables are still empty here), or long
+    # accented text such as CONTROL_UBICACIONES.INFLEXIONES gets rejected.
+    [ -n "$mode" ] && ora_sql <<'SQL'
+WHENEVER SQLERROR EXIT FAILURE
+BEGIN
+  FOR c IN (SELECT table_name t, column_name c FROM dba_tab_columns
+            WHERE owner = 'SIRDBA1' AND data_type = 'VARCHAR2' AND char_length = 4000
+              AND table_name IN (SELECT table_name FROM dba_tables t WHERE owner = 'SIRDBA1'
+                                 AND NOT EXISTS (SELECT 1 FROM dba_segments s
+                                   WHERE s.owner = t.owner AND s.segment_name = t.table_name))) LOOP
+    EXECUTE IMMEDIATE 'ALTER TABLE sirdba1."' || c.t || '" ADD ("TMP_CLOB" CLOB)';
+    EXECUTE IMMEDIATE 'ALTER TABLE sirdba1."' || c.t || '" DROP COLUMN "' || c.c || '"';
+    EXECUTE IMMEDIATE 'ALTER TABLE sirdba1."' || c.t || '" RENAME COLUMN "TMP_CLOB" TO "' || c.c || '"';
   END LOOP;
 END;
 /
