@@ -6,7 +6,7 @@
 #   import  impdp the tables listed in oracle/tables.txt into schema SIRDBA1
 #   export  write one CSV + one Postgres DDL file per table into $OUT_DIR
 #   load    create schema sir_raw in Postgres and \copy every CSV into it
-#   stop    remove the container (the dump is never modified)
+#   stop    remove the container (data stays in volume sir-oracle-data)
 #
 # env: DUMP_FILE (required for start), ORACLE_PASSWORD (required), TABLES_FILE,
 #      OUT_DIR (default ./out), PGHOST/PGPORT/PGDATABASE/PGUSER (load)
@@ -29,7 +29,10 @@ case "${1:-}" in
   start)
     : "${DUMP_FILE:?set DUMP_FILE to the .dmp path}"
     mkdir -p "$OUT_DIR"
+    # Port only on localhost; data in a named volume so it survives restarts.
     docker run -d --name "$CONTAINER" \
+      -p 127.0.0.1:1521:1521 \
+      -v sir-oracle-data:/opt/oracle/oradata \
       -e ORACLE_PASSWORD="$ORACLE_PASSWORD" \
       -v "$DUMP_FILE:/dumps/sir.dmp:ro" \
       -v "$(cd "$OUT_DIR" && pwd):/out" \
@@ -49,6 +52,7 @@ DECLARE n INT; BEGIN
   IF n = 0 THEN EXECUTE IMMEDIATE 'CREATE USER sirdba1 IDENTIFIED BY "${ORACLE_PASSWORD}" QUOTA UNLIMITED ON users'; END IF;
 END;
 /
+GRANT CREATE SESSION TO sirdba1;
 EXIT
 SQL
     list=$(tables | sed "s/.*/'&'/" | paste -sd, -)
