@@ -337,6 +337,24 @@ Conteos de tablas migrables (IMP): IMXLIBROS01 442,995; IMXOPERACION 364,044; IM
 
 ---
 
+## Later agreements and extra sources (read 2026-12-28)
+
+| Abreviatura | Archivo | fileId |
+|---|---|---|
+| AGR | IFREO_seguimiento de acuerdos para ERPP.pptx (2026-09-22) | 10IoI6f10kgJtMv8GVBibLz4fmL3qBQbG |
+| INC31 | INCIDENCIAS_SIR._v3.1.docx (2025-07-17) | 1Jvj2YVQjvkr4WY8OJEezNIQ6NxgBRxt6 |
+| PRES | Migracion IFREO (presentacion, 2025-07-17) | 1ai2TbEyRYB-ewkpfELA7MtRrPh1afjgUL9faL1Lb0hA |
+| EST | Estimacion de Trabajo IFREO (2025-04-15) | 1Dii61voydX-W3g1HsOIrcLz_09MKdMuR-8YCbosPg7k |
+
+- **Estado del registro (AGR, "Resuelto")**: "Registros provenientes de SIR: todos nacen sin estado, ya que en SIR no es posible determinar su estado real (vigente, en proceso, cancelado o reingresado)." / "El administrador seria el encargado de hacer el cambio". Posterior al DOCX (REGISTRO ACTIVO, SECCION I) y es lo que implementa V240 (`vigencia = NULL`).
+- **Pagos (AGR, "Resuelto")**: "para que un mismo tramite pueda tener multiples pagos asociados (relacion uno-a-muchos)", tanto en SIR como en ERPP.
+- **Antecedentes sin oficina (AGR, "Resuelto")**: un administrador les asigna la oficina manualmente.
+- **Oficina de SIR (EST)**: "en el caso de las Oficinas Centrales, actualmente opera el Sistema Informatico Registral (SIR), mientras que en el resto de registradurias, opera el [...] (ERPP)".
+- **Unicidad (INC31, PRES)**: tomo+registro debe ser unico por seccion y tambien el folio SIR por seccion; es valido repetirlos entre secciones distintas. IMXLIBROS01 e IMXOPERACION se relacionan por TOMO y REGISTRO, IMXLIBROS01 es la tabla pivote y ambas "deberian mostrar la misma informacion".
+- **No leido**: `ACUERDO_IFREO.docx` (Confluence, pagina 957612033, 2026-06-30). Su indice incluye "2.1. Migracion de Datos desde SIR" y "2.2. Manejo de Duplicidades".
+
+---
+
 ## Open items the documents do not resolve
 1. Fechas futuras.
 2. Antecedente con multiples coincidencias de TOMO;REGISTRO, y placeholders (0, X, 00, UNICO;0): solo hay "incidencia si no existe".
