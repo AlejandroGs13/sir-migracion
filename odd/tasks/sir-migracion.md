@@ -25,7 +25,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T7a | S4 | inline | done | `sql/20_carga.sql`, `sql/80_conciliacion.sql`, `sql/90_revertir_carga.sql`. RED then GREEN with `sql/test/run.sh`. Trial copy: 868,631 records, 0 differences, full rollback leaves the application data identical. Loaded in local `ifreo`. |
 | T7b | S4 | inline | done | `sql/40_documentos.sql`, `85`, `91`: 19,020,765 rows for 867,990 records in local `ifreo`. RED then GREEN with `sql/test/run.sh`; reconciliation without differences in any record; full rollback (91, 90) rehearsed at full size and undone. |
 | T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
-| T9 | S4 | inline | done, one open defect in ifreo-back | Application started from the local branch against local `ifreo`; V282, V283 and V284 applied; data identical before and after; reconciliation 80 and 85 without differences; detail, liens, documents and traslative history checked through the API. Open: inscription date (L28). |
+| T9 | S4 | inline | done | Application started from the local branch against local `ifreo`; V282, V283 and V284 applied; data identical before and after; reconciliation 80 and 85 without differences; detail, liens, documents and traslative history checked through the API. Inscription date fixed in ifreo-back `d77c8605` (L29). |
 
 ## Log
 
@@ -102,4 +102,10 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Defect found: the history shows the load date as the inscription date of every act. See "How the application reads the migrated data".
   - Not tested: the certificate PDF, the front end and the SIR file server.
   - The test user, session and certificate were deleted.
-- **Next:** decide the inscription date in ifreo-back; then the checks before the real load.
+- **L29** (2026-12-28, verbatim): "Sí, corregila", answering whether to use `finscripcion` as the inscription date of SIR records in ifreo-back and leave it empty when SIR has none. Results:
+  - Fixed in ifreo-back `d77c8605` (local). Tests first: they failed for the migration date, then passed. Full suite: 830 of 831; the failure is also in the base commit.
+  - Checked through the API with real data: 3 chains (20 acts), 2 details and the date search (93 SIR records, 32 of the application) match the database. Data identical before and after.
+  - Independent verification found one blocker: a migrated record inscribed by the application would show no date, or the old one. Fixed in the same commit with its own test.
+  - Not covered: the certificate PDF and a full `save()` against PostgreSQL (mock test only).
+  - Advisories: 14 SIR dates are in the future (maximum 3013-01-21) and are now shown; three front-end screens still read `registrationDate`; the lien and no-property searches use the contract date for every origin and were not changed.
+- **Next:** the front-end screens, if approved; then the checks before the real load.
