@@ -382,6 +382,29 @@ Contraste con los datos (IMXLIBROS01 + IMXOPERACION, 863,711 filas; las otras ta
 
 ---
 
+## Previous behaviour (Flyway procedures V240/V241 and helpers)
+
+Default rule for whatever the documents leave open (user decision, 2026-12-28).
+
+| Topic | What the previous migration did |
+|---|---|
+| Duplicates | Loaded both rows. Section-table rows with tomo `UNICO` get `activo = FALSE`; IMXOPERACION rows get `activo = TRUE` |
+| Incidents | Validation findings go to a migration table. V240 disables application incidents: "deshabilitado: no se crean incidencias en migracion" |
+| Vigencia | V240 sets NULL; V241 lost it by a renumbering mistake |
+| Future dates | Loaded as they are; only years before 1900 are rejected |
+| Two-digit years | Date NULL plus a finding; the original row is kept in `service_record_raw` |
+| EX/EZ | Prefix of `folio_recibo`: payment marked as exempt |
+| Damaged encoding | Loaded as it is |
+| Antecedent with several matches | Accepted when at least one exists; stored as text, never linked to a record |
+| Documents with id_gabinete -1 | Skipped silently: no record matches |
+| `ACTIVO` column | Never read (always 'N' in the register tables) |
+| Certificates (section VIII) | Not migrated: there is no procedure for tipo_caso 8/1008 (131,078 rows) |
+| Antecedent with an incident | Backend only returns a `hasReport` flag; no block found there (frontend not checked) |
+
+Measured on the dump: 168,157 section rows have tomo `UNICO` and 167,268 have their twin in IMXOPERACION. The other 889 (660 in section I) have none, so the previous rule would leave them inactive with no active counterpart. Proposal: keep those 889 active.
+
+---
+
 ## Open items the documents do not resolve
 1. Fechas futuras.
 2. Antecedente con multiples coincidencias de TOMO;REGISTRO, y placeholders (0, X, 00, UNICO;0): solo hay "incidencia si no existe".

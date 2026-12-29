@@ -16,11 +16,11 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 
 | ID | Specs | Route | Status | Evidence |
 |----|-------|-------|--------|----------|
-| T1 | S1, S2 | inline | done, commit `fd8956e2` (ifreo-back) | ifreo-back: V282 drops sirdba1_migracion routines and matviews; SIR removed from `FlywayDataInitializer` and `application.properties.example`. V282 tested on scratch DB (no schema, first run, idempotent rerun, table kept, foreign dependency blocks drop). Compile OK with JDK 21. |
+| T1 | S1, S2 | inline | done, commit `bc6a2e8c` (ifreo-back, was `fd8956e2`) | ifreo-back: V283 (was V282) drops sirdba1_migracion routines and matviews; SIR removed from `FlywayDataInitializer` and `application.properties.example`. V282 tested on scratch DB (no schema, first run, idempotent rerun, table kept, foreign dependency blocks drop). Compile OK with JDK 21. |
 | T2 | S3 | inline | done | Dump identified as expdp 11.2 SIRDBA1. |
 | T3 | S3 | inline | done | Export the SIR tables from local Oracle to local Postgres schema `sirdba1` (CSV + `\copy`). |
 | T4 | S4 | inline | done | Data-quality profiling (Fase 0) on local data. |
-| T5 | S2, S4 | inline | pending | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`, control tables (`lote`, `migracion`, `incidencias`). |
+| T5 | S2, S4 | inline | done | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`; tables `tabla_origen`, `lote`, `migracion`, `incidencias`. RED then GREEN with `sql/test/00_esquemas_test.sql` on a scratch clone, rerun is a no-op; applied to local `ifreo`. |
 | T6 | S4 | inline | pending | Typed staging + bulk validation + act equivalences. |
 | T7 | S4 | inline | pending | Set-based, idempotent load per section (I–VI, operations I–VII, IX), documents. |
 | T8 | S4 | inline | pending | Antecedent linking, incidences only on failure, reconciliation, rollback. |
@@ -62,8 +62,12 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - `[CANCELADO]` in a party name appears in one IMXLIBROS01 row only: not a usable marker.
 - **L21** (2026-12-28): origin/develop now has its own V282 (offices catalog), so ours must become V283 before merging.
 - **L22** (2026-12-28, verbatim): "Sí, descargalo" (ACUERDO_IFREO.docx, 34 KB). Read in full; rules and data contrast in `docs/contexto-negocio.md`. The copy is unsigned.
-  - Answers: 2-digit years, dates before 1900, notario 0, EX/EZ registros and antecedents not found go to incidents; year 0 becomes NULL.
+  - Answers: 2-digit years, dates before 1900, notario 0 and antecedents not found go to incidents (EX/EZ was listed here by mistake: see L23); year 0 becomes NULL.
   - Conflict: 3.1.3 blocks a case whose antecedent has an incident, 3.1.4 allows it with a warning. With the incident rules as written, at least 92.4% of the measured rows would have one.
   - Not covered: future dates, damaged encoding, documents with id_gabinete -1, antecedent with several matches, `ACTIVO = 'N'`.
   - Proposal, pending approval: informative observation for volumen, pago and registro format; real incident only for verifiable errors.
-- **Next:** business decision on blocking (3.1.3 or 3.1.4) and on the twin rule; renumber V282 to V283; then T5.
+- **L23** (2026-12-28, verbatim): "de las dudas que tienes no hay manera de aberiguar que se hacia antes? esto ya se venia trabajando como esta, ya actualize develop, ahora si no nos detiene nada vamos a arranca". Decision: previous behaviour is the default for every open doubt; see "Previous behaviour" in `docs/contexto-negocio.md`.
+  - Correction: EX/EZ is the prefix of exempt payment receipts (`folio_recibo`, `mig_validar_exento`), not of registros.
+  - Regression found: `a4ea1eda` (2026-09-17) renamed V238 to V241, so it runs after V240 and undoes it (vigencia falls back to 'VIGENTE' and application incidents come back). The new load follows V240, which matches the 2026-09-22 agreement.
+  - ifreo-back branch rebased locally on develop `9a743990`; V282 renamed to V283; compiles; V283 tested on a scratch clone (0 routines, 0 matviews, 3 tables kept).
+- **Next:** T6 (typed staging and validation), with the previous rules.

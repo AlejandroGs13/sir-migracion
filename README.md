@@ -11,7 +11,7 @@ Work in progress. See `odd/tasks/sir-migracion.md` for specs, tasks and log.
 ## Pipeline
 
 1. **Oracle dump → local Oracle.** The source is a Data Pump export (`expdp`, Oracle 11.2, schema `SIRDBA1`). It can only be read with `impdp`, so it is imported into a local Oracle Free container.
-2. **Local Oracle → Postgres staging.** The SIR tables are exported to CSV and loaded into schema `sirdba1` with `\copy`.
+2. **Local Oracle → Postgres staging.** The SIR tables are exported to CSV and loaded into schema `sir_raw` with `\copy`.
 3. **Staging → IFREO.** Phased SQL scripts (`sql/`) validate, load by batches, link antecedents, reconcile and, if needed, roll back.
 
 ## Usage
@@ -24,6 +24,14 @@ oracle/oracle.sh start && oracle/oracle.sh import && oracle/oracle.sh export && 
 oracle/oracle.sh import all   # optional: every other dump table, only to browse in Oracle
 psql -X -f sql/fase0_perfilado.sql            # data-quality profile, read-only
 oracle/oracle.sh stop
+```
+
+Control schema, in the IFREO database (local only for now). It can be run again safely:
+
+```bash
+export PGDATABASE=ifreo
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/00_esquemas.sql
+psql -X -v ON_ERROR_STOP=1 -f sql/test/00_esquemas_test.sql   # self-check, rolls back
 ```
 
 ## Rules
