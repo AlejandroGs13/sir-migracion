@@ -22,8 +22,9 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T4 | S4 | inline | done | Data-quality profiling (Fase 0) on local data. |
 | T5 | S2, S4 | inline | done | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`; tables `tabla_origen`, `lote`, `migracion`, `incidencias`. RED then GREEN with `sql/test/00_esquemas_test.sql` on a scratch clone, rerun is a no-op; applied to local `ifreo`. |
 | T6 | S4 | inline | done | `sql/10_validacion.sql` -> `sir_staging.registro` (868,631 rows) + `sir_migracion.incidencias`. RED then GREEN with `sql/test/run.sh`; rerun keeps solved findings; full run on local `ifreo` in 75 s. Act equivalences wait for the reviewed CSV. |
-| T7 | S4 | inline | pending | Set-based, idempotent load per section (I–VI, operations I–VII, IX), documents. |
-| T8 | S4 | inline | pending | Antecedent linking, incidences only on failure, reconciliation, rollback. |
+| T7a | S4 | inline | done | `sql/20_carga.sql`, `sql/80_conciliacion.sql`, `sql/90_revertir_carga.sql`. RED then GREEN with `sql/test/run.sh`. Trial copy: 868,631 records, 0 differences, full rollback leaves the application data identical. Loaded in local `ifreo`. |
+| T7b | S4 | inline | pending | Documents: 3.7 M documents and 20 M pages in `sir_local`. |
+| T8 | S4 | inline | pending | Antecedent linking (507,257 with exactly one match). |
 | T9 | S4 | inline | pending | Acceptance: reconciliation, rerun, rollback, traslative history sample. |
 
 ## Log
@@ -78,4 +79,10 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Acts: a leading "(n) " is ignored, which resolves about 70,900 rows. 58,730 rows (290 distinct values) still have no act; "COMPRA VENTA PRIVADA" and "PROCEDE" are 88% of them. List for review: `sir_actos_sin_catalogo.csv`.
   - Catalogs used are the local ones (no act with origen 2): rerun against a copy of the shared catalogs before the real load.
   - Names and registro format get no finding: they would flag every row.
-- **Next:** confirm act equivalences; then T7 (load per section).
+- **L25** (2026-12-28, verbatim): "Aplicalas y seguí", approving the equivalences "COMPRA VENTA PRIVADA" -> "COMPRAVENTA PRIVADA" and "PROCEDE" -> "PROCEDE / INSUS / RAN / CORETT", and the trial load in the local database. Results:
+  - Rows without act drop from 58,730 to 7,237; staged rows with at least one error, from 244,771 to 228,537.
+  - The other defects found in section IX are in `docs/contexto-negocio.md`.
+  - 16 payments have an amount over 1,000,000; the largest ones repeat the receipt number. Loaded as they are, for the area to correct.
+  - Every record goes to office 1 (column default), as before: H14 is still open.
+  - `service_record.interesado.registro_servicio_id` has no index: reading the parties of one record takes ~250 ms with SIR loaded. Needs an index in ifreo-back.
+- **Next:** T8 (link antecedents), then T7b (documents).

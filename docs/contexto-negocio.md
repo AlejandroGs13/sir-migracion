@@ -401,6 +401,19 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 | Certificates (section VIII) | Not migrated: there is no procedure for tipo_caso 8/1008 (131,078 rows) |
 | Antecedent with an incident | Backend only returns a `hasReport` flag; no block found there (frontend not checked) |
 
+Defects of the previous procedures that the new scripts do not repeat:
+
+| Previous defect | Now |
+|---|---|
+| Sections IV, VI and VII of IMXOPERACION looked up the act in section I | The act is looked up in the section of the row |
+| Notary 0 was stored as local | Stored as foreign (tipo_notario 2) |
+| An antecedent not found lost its tomo and registro | The text is kept |
+| Children of a multi-operation were searched by `id_gabinete` alone, a number that repeats between tables in 283,131 cases | Searched by table and `id_gabinete` |
+| Every operation of the same second was a child, including the multi-operation itself and requests with their own folio | Only rows with the same `fprelacion` and no folio of their own (72,555; 253 with a folio are left out) |
+| A child could inherit the act of the previous one, and took the migration date as `fecha_prelacion` | Each child has its own act and date |
+| `multiple_operaciones.registro_servicio_id` does not exist in the current schema, so section IX could not load | Linked by `registro_servicio.datos_multi_operacione_id`, like the application |
+| Empty rows for parties, payment, subdivision and antecedent when SIR had no data | Not created |
+
 Measured on the dump: 168,157 section rows have tomo `UNICO` and 167,268 have their twin in IMXOPERACION. The other 889 (660 in section I) have none, so the previous rule would leave them inactive with no active counterpart. They stay active (approved 2026-12-28).
 
 ---
