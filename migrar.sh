@@ -231,7 +231,15 @@ copy_table() {  # $1 = local table, $2 = table in the server; writes a COPY comm
 send() {
   local t
   echo "BEGIN; SET LOCAL datestyle = 'ISO, YMD'; SET client_min_messages = warning;"
-  echo "SELECT 'started' FROM pg_advisory_xact_lock(hashtext('sir_migracion.carga'));"
+  # Without this, a connection cut in silence can keep the transaction and its locks open for hours in the server.
+  echo "SET tcp_keepalives_idle = 60; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 6;"
+  cat <<'SQL'
+DO $$ BEGIN
+    IF NOT pg_try_advisory_xact_lock(hashtext('sir_migracion.carga')) THEN
+        RAISE EXCEPTION 'another load is still open in the server; if the connection was cut, the server closes it in about 2 minutes';
+    END IF;
+END $$;
+SQL
   echo '\i sql/00_esquemas.sql'
   [ "$loaded" = 0 ] || printf '%s\n' '\i sql/91_revertir_documentos.sql' '\i sql/90_revertir_carga.sql'
   echo "DELETE FROM sir_migracion.incidencias WHERE NOT solventado;"
@@ -256,7 +264,7 @@ if [ -n "$to_server" ]; then
   [ -z "$prepare" ] || local_query "CREATE TABLE public.envio_destino AS SELECT '$target'::text AS destino, '$catalogs'::text AS catalogos" >/dev/null
   step "Sending to $target, in one transaction"
   sending=1
-  send | on_server psql -X -q -At -v ON_ERROR_STOP=1 -f -
+  send | on_server psql -X -q -At -v ON_ERROR_STOP=1 -f - "keepalives_idle=60 keepalives_interval=10 keepalives_count=6"
   # Not essential: the server does this by itself later.
   for t in $with_id; do query "ANALYZE $t" >/dev/null || true; done
 fi

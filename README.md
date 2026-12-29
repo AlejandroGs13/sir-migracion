@@ -78,6 +78,7 @@ El detalle está en `out/migrar.log`. Puede contener datos personales: no lo com
 | `ids are already in use` | Se crearon demasiados registros desde que se prepararon los datos. Repite con `--servidor --solo-cargar` |
 | `was prepared for` / `the catalogs of ... changed` | Lo preparado es para otro servidor, o sus catálogos cambiaron. Repite con `--servidor --solo-cargar` |
 | `the server does not answer` | Se cortó la conexión. Cuando vuelva, ejecuta `./migrar.sh --solo-enviar` |
+| `another load is still open` | Otra persona está cargando, o el servidor aún no cierra un envío cortado. Espera 2 minutos y ejecuta `./migrar.sh --solo-enviar` |
 | `cannot create schemas` | Pide el permiso `CREATE` sobre la base del servidor |
 | `this computer needs that version` | Instala en tu computadora la versión de PostgreSQL del servidor, o una posterior |
 | `loaded records changed after the load` | Alguien modificó registros migrados. El script no los borra para no perder ese trabajo |

@@ -114,6 +114,14 @@ refuses "ids are already in use" "$ok" ./migrar.sh --solo-enviar
 server -c "DELETE FROM service_record.registro_servicio WHERE id = $first"
 [ "$(state)" = "$again" ] || fail "a send with taken ids changed the server"
 
+# A send that was cut and the server has not noticed yet: say so instead of waiting without a word.
+( echo "SELECT pg_advisory_lock(hashtext('sir_migracion.carga')); SELECT pg_sleep(25);" | PGAPPNAME=envio_cortado server >/dev/null 2>&1 ) & cut=$!
+for _ in $(seq 50); do [ "$(run -At -c "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = '$SERVER_PGDATABASE')")" = 0 ] || break; sleep 0.1; done
+refuses "another load is still open" "$ok" ./migrar.sh --solo-enviar
+run -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'envio_cortado'" >/dev/null
+wait $cut || true
+[ "$(state)" = "$again" ] || fail "a send during another one changed the server"
+
 createdb -T "$PREP_DATABASE" "${PREP_DATABASE}_copia"
 load --solo-enviar
 [ "$(state | sed 's/|[^ ]*//g')" = "$(echo "$again" | sed 's/|[^ ]*//g')" ] && [ "$(state)" != "$again" ] || fail "send again: $again -> $(state)"
