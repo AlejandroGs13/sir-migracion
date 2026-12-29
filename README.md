@@ -26,13 +26,17 @@ psql -X -f sql/fase0_perfilado.sql            # data-quality profile, read-only
 oracle/oracle.sh stop
 ```
 
-Control schema, in the IFREO database (local only for now). It can be run again safely:
+Phases, in the IFREO database (local only for now). Each one can be run again safely:
 
 ```bash
 export PGDATABASE=ifreo
-psql -X -1 -v ON_ERROR_STOP=1 -f sql/00_esquemas.sql
-psql -X -v ON_ERROR_STOP=1 -f sql/test/00_esquemas_test.sql   # self-check, rolls back
+oracle/oracle.sh load                                          # sir_raw in the IFREO database
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/00_esquemas.sql           # control tables
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/10_validacion.sql         # sir_raw -> sir_staging + findings, ~75 s
+sql/test/run.sh                                                # all tests, in a scratch database
 ```
+
+Findings are in `sir_migracion.incidencias`: `error` is a value that is provably wrong, `observacion` is one to review.
 
 ## Rules
 

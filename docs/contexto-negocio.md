@@ -401,7 +401,7 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 | Certificates (section VIII) | Not migrated: there is no procedure for tipo_caso 8/1008 (131,078 rows) |
 | Antecedent with an incident | Backend only returns a `hasReport` flag; no block found there (frontend not checked) |
 
-Measured on the dump: 168,157 section rows have tomo `UNICO` and 167,268 have their twin in IMXOPERACION. The other 889 (660 in section I) have none, so the previous rule would leave them inactive with no active counterpart. Proposal: keep those 889 active.
+Measured on the dump: 168,157 section rows have tomo `UNICO` and 167,268 have their twin in IMXOPERACION. The other 889 (660 in section I) have none, so the previous rule would leave them inactive with no active counterpart. They stay active (approved 2026-12-28).
 
 ---
 

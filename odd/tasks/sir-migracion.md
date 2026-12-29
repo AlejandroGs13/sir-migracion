@@ -21,7 +21,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T3 | S3 | inline | done | Export the SIR tables from local Oracle to local Postgres schema `sirdba1` (CSV + `\copy`). |
 | T4 | S4 | inline | done | Data-quality profiling (Fase 0) on local data. |
 | T5 | S2, S4 | inline | done | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`; tables `tabla_origen`, `lote`, `migracion`, `incidencias`. RED then GREEN with `sql/test/00_esquemas_test.sql` on a scratch clone, rerun is a no-op; applied to local `ifreo`. |
-| T6 | S4 | inline | pending | Typed staging + bulk validation + act equivalences. |
+| T6 | S4 | inline | done | `sql/10_validacion.sql` -> `sir_staging.registro` (868,631 rows) + `sir_migracion.incidencias`. RED then GREEN with `sql/test/run.sh`; rerun keeps solved findings; full run on local `ifreo` in 75 s. Act equivalences wait for the reviewed CSV. |
 | T7 | S4 | inline | pending | Set-based, idempotent load per section (I–VI, operations I–VII, IX), documents. |
 | T8 | S4 | inline | pending | Antecedent linking, incidences only on failure, reconciliation, rollback. |
 | T9 | S4 | inline | pending | Acceptance: reconciliation, rerun, rollback, traslative history sample. |
@@ -70,4 +70,12 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Correction: EX/EZ is the prefix of exempt payment receipts (`folio_recibo`, `mig_validar_exento`), not of registros.
   - Regression found: `a4ea1eda` (2026-09-17) renamed V238 to V241, so it runs after V240 and undoes it (vigencia falls back to 'VIGENTE' and application incidents come back). The new load follows V240, which matches the 2026-09-22 agreement.
   - ifreo-back branch rebased locally on develop `9a743990`; V282 renamed to V283; compiles; V283 tested on a scratch clone (0 routines, 0 matviews, 3 tables kept).
-- **Next:** T6 (typed staging and validation), with the previous rules.
+- **L24** (2026-12-28, verbatim): "Sí, seguí así", answering the proposal to validate with the previous rules and keep the 889 `UNICO` rows without twin active. Results:
+  - Staged 868,631 of 999,774 rows; left out 131,078 certificates and 65 rows with an unknown tipo_caso. 244,771 staged rows have at least one real error.
+  - Compared with the old validators over all distinct values: dates differ in 2 of 409,644 (the old one shifted them one hour, time zone), 13 year-0 dates are now NULL without finding (agreement 2.5.3), amounts are identical.
+  - Ambiguous antecedents (F2) drop from 203,920 to 96 when only active rows count: 507,257 can be linked to exactly one record.
+  - Previous defects not inherited: sections IV, VI and VII of IMXOPERACION looked up the act in section I; notario 0 was stored as local; an antecedent not found lost its tomo and registro.
+  - Acts: a leading "(n) " is ignored, which resolves about 70,900 rows. 58,730 rows (290 distinct values) still have no act; "COMPRA VENTA PRIVADA" and "PROCEDE" are 88% of them. List for review: `sir_actos_sin_catalogo.csv`.
+  - Catalogs used are the local ones (no act with origen 2): rerun against a copy of the shared catalogs before the real load.
+  - Names and registro format get no finding: they would flag every row.
+- **Next:** confirm act equivalences; then T7 (load per section).
