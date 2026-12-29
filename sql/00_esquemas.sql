@@ -65,6 +65,37 @@ CREATE TABLE IF NOT EXISTS sir_migracion.incidencias (
 );
 CREATE INDEX IF NOT EXISTS incidencias_lote_idx ON sir_migracion.incidencias (lote_id);
 
+-- Fingerprint of a record as it was loaded, with everything that hangs from it.
+-- The rollback compares it to know whether the application changed the record.
+ALTER TABLE sir_migracion.migracion ADD COLUMN IF NOT EXISTS huella numeric;
+
+-- Current fingerprint of the records of some batches. NULL columns do not count, so
+-- a new empty column in the application does not change it. It is a function with a
+-- text body on purpose: a view would block changes to the application tables.
+CREATE OR REPLACE FUNCTION sir_migracion.huellas(lotes bigint[]) RETURNS TABLE (registro_id int, huella numeric)
+LANGUAGE sql STABLE SET timezone = 'UTC' AS $$
+    WITH r AS MATERIALIZED (
+        SELECT t.id, t.solicitante_id, t.propiedad_id, t.subdivision_id, t.datos_arrendamiento_id, t.datos_sentencia_id,
+               t.detalles_anotacion_marginal_id, t.datos_multi_operacione_id
+        FROM sir_migracion.migracion m JOIN service_record.registro_servicio t ON t.id = m.registro_servicio_id
+        WHERE m.lote_id = ANY (lotes)
+    ), fila(id, j) AS (
+        SELECT r.id, to_jsonb(t) FROM r JOIN service_record.registro_servicio t ON t.id = r.id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.solicitante t ON t.id = r.solicitante_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.propiedad t ON t.id = r.propiedad_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.subdivision t ON t.id = r.subdivision_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.datos_arrendamiento t ON t.id = r.datos_arrendamiento_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.datos_sentencia t ON t.id = r.datos_sentencia_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.datos_anotacion_marginal t ON t.id = r.detalles_anotacion_marginal_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.multiple_operaciones t ON t.id = r.datos_multi_operacione_id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.pago t ON t.registro_servicio_id = r.id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.interesado t ON t.registro_servicio_id = r.id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.antecedentes t ON t.registro_servicio_id = r.id
+        UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.datos_operacion t ON t.registro_servicio_id = r.id
+    )
+    SELECT id, sum(hashtextextended(jsonb_strip_nulls(j)::text, 0)) FROM fila GROUP BY id
+$$;
+
 -- SIR acts written differently from the IFREO catalog. By name, because catalog
 -- ids may differ between databases. Add here the ones the business area confirms.
 CREATE TABLE IF NOT EXISTS sir_migracion.equivalencia_acto (

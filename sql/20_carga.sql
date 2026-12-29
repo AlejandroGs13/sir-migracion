@@ -6,6 +6,8 @@
 -- Same result as the previous Flyway procedures (V240) except for the defects
 -- listed in docs/contexto-negocio.md.
 
+\set ON_ERROR_STOP on
+SAVEPOINT exige_transaccion;  -- fails here, before any change, when -1 is missing
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 \if :{?tabla}
@@ -123,7 +125,7 @@ FROM carga WHERE antecedente_seccion_id IS NOT NULL;
 -- with a folio are other requests received in the same second.
 INSERT INTO service_record.datos_operacion (registro_servicio_id, folio, seccion_id, acto_id, nomenclatura_antecedente, fecha_prelacion)
 SELECT m.servicio_id,
-       concat_ws('-', sir_staging.limpio(m.fila ->> 'foliotramite'), row_number() OVER (PARTITION BY m.servicio_id ORDER BY h.id_gabinete)),
+       sir_staging.limpio(m.fila ->> 'foliotramite') || '-' || row_number() OVER (PARTITION BY m.servicio_id ORDER BY h.id_gabinete),
        h.seccion_id, h.acto_id,
        h.antecedente_seccion_id || ';' || h.antecedente_tomo || ';' || h.antecedente_registro,
        h.fprelacion
@@ -137,6 +139,12 @@ WHERE m.seccion_id = 9;
 
 INSERT INTO sir_migracion.migracion (tabla_origen, id_gabinete, seccion_id, lote_id, registro_servicio_id)
 SELECT tabla_origen, id_gabinete, seccion_id, lote_id, servicio_id FROM carga;
+
+ANALYZE service_record.registro_servicio, service_record.interesado, service_record.pago, service_record.antecedentes,
+        service_record.propiedad, service_record.solicitante, service_record.subdivision, service_record.datos_anotacion_marginal,
+        service_record.multiple_operaciones, service_record.datos_operacion;
+UPDATE sir_migracion.migracion m SET huella = h.huella
+FROM sir_migracion.huellas(ARRAY(SELECT id FROM lote_actual)) h WHERE h.registro_id = m.registro_servicio_id;
 
 UPDATE sir_migracion.lote l
 SET estado = 'terminado', fin = clock_timestamp(),

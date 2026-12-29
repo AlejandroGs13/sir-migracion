@@ -85,4 +85,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - 16 payments have an amount over 1,000,000; the largest ones repeat the receipt number. Loaded as they are, for the area to correct.
   - Every record goes to office 1 (column default), as before: H14 is still open.
   - `service_record.interesado.registro_servicio_id` has no index: reading the parties of one record takes ~250 ms with SIR loaded. Needs an index in ifreo-back.
-- **Next:** T8 (link antecedents), then T7b (documents).
+  - Independent verification of `c080bdd`: blocker in the rollback. It trusted `registro_servicio.version`, which the backend does not raise when only a party, a payment or the property changes, so those edits would be lost silently. Fixed with a fingerprint per record, a scan of every reference (with and without foreign key) and stronger locks. Each reported case is now a test in `sql/test/run.sh`.
+  - Also fixed: scripts run without `-1` did half of the work; the reconciliation skipped act, notary, reserva, dates, party types, children and missing rows (now 23 fields, all 0 in local `ifreo`); children of the 57 multi-operations without folio were named "1", "2" (163 rows corrected in local `ifreo`).
+  - Known and accepted: two multi-operations of the same second both get the same children (22 headers), as before; 4 antecedents of sections 0, 11 and 21 stay only in the original row.
+- **Next:** T8 (link antecedents; must refresh `huella`), then T7b (documents).

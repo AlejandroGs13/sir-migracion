@@ -1,12 +1,14 @@
 -- Deletes the records loaded by 20_carga.sql, using the map in sir_migracion.migracion.
--- Records created by the application are never deleted. If any loaded record was
--- already edited or referenced by the application, it stops and deletes nothing.
+-- Records created by the application are never deleted. If the application changed
+-- a loaded record in any way, or anything else refers to it, nothing is deleted.
 -- Usage: psql -X -1 -v ON_ERROR_STOP=1 [-v lote=12] -f sql/90_revertir_carga.sql
 --
 -- Needs a superuser: foreign key triggers are off during the delete, because most
 -- of those columns have no index and each check would read a whole table. The
--- checks below and at the end do that work once.
+-- checks below do that work once, before deleting.
 
+\set ON_ERROR_STOP on
+SAVEPOINT exige_transaccion;  -- fails here, before any change, when -1 is missing
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 \if :{?lote}
@@ -15,74 +17,83 @@ SET work_mem = '256MB';
 \endif
 
 SELECT pg_advisory_xact_lock(hashtext('sir_migracion.carga'));
-LOCK TABLE service_record.registro_servicio IN SHARE ROW EXCLUSIVE MODE;
+-- Reads go on; writes wait, including inserts of rows that point to these tables.
+LOCK TABLE service_record.registro_servicio, service_record.solicitante, service_record.propiedad, service_record.subdivision,
+    service_record.datos_arrendamiento, service_record.datos_sentencia, service_record.datos_anotacion_marginal,
+    service_record.multiple_operaciones, service_record.pago, service_record.interesado, service_record.antecedentes,
+    service_record.datos_operacion IN EXCLUSIVE MODE;
+
+CREATE TEMP TABLE lote_revertir ON COMMIT DROP AS
+SELECT id FROM sir_migracion.lote WHERE fase = 'carga' AND estado = 'terminado' AND :lote IN (0, id);
+SELECT set_config('sir.lote', (:lote)::text, true);
 
 CREATE TEMP TABLE revertir ON COMMIT DROP AS
-SELECT r.id, m.lote_id, r.solicitante_id, r.propiedad_id, r.subdivision_id, r.datos_arrendamiento_id, r.datos_sentencia_id,
-       r.detalles_anotacion_marginal_id, r.datos_multi_operacione_id, r.version, r.status_id, r.origen_id
+SELECT r.id, r.solicitante_id, r.propiedad_id, r.subdivision_id, r.datos_arrendamiento_id, r.datos_sentencia_id,
+       r.detalles_anotacion_marginal_id, r.datos_multi_operacione_id
 FROM sir_migracion.migracion m JOIN service_record.registro_servicio r ON r.id = m.registro_servicio_id
-WHERE :lote IN (0, m.lote_id);
-CREATE UNIQUE INDEX ON revertir (id);
+WHERE m.lote_id IN (SELECT id FROM lote_revertir);
 ANALYZE revertir;
 
--- Tables written by the load; any other reference comes from the application.
-CREATE TEMP TABLE propia (tabla regclass, columna name) ON COMMIT DROP;
-INSERT INTO propia VALUES
-    ('service_record.pago', 'registro_servicio_id'), ('service_record.interesado', 'registro_servicio_id'),
-    ('service_record.antecedentes', 'registro_servicio_id'), ('service_record.datos_operacion', 'registro_servicio_id');
+-- Every row to delete.
+CREATE TEMP TABLE borrar (tabla regclass, id bigint, PRIMARY KEY (tabla, id)) ON COMMIT DROP;
+INSERT INTO borrar
+SELECT DISTINCT d.tabla::regclass, d.id FROM revertir CROSS JOIN LATERAL (VALUES
+    ('service_record.registro_servicio', revertir.id::bigint), ('service_record.solicitante', solicitante_id), ('service_record.propiedad', propiedad_id),
+    ('service_record.subdivision', subdivision_id), ('service_record.datos_arrendamiento', datos_arrendamiento_id),
+    ('service_record.datos_sentencia', datos_sentencia_id), ('service_record.datos_anotacion_marginal', detalles_anotacion_marginal_id),
+    ('service_record.multiple_operaciones', datos_multi_operacione_id)) d(tabla, id)
+WHERE d.id IS NOT NULL;
+INSERT INTO borrar SELECT 'service_record.pago'::regclass, t.id            FROM service_record.pago t            JOIN revertir r ON r.id = t.registro_servicio_id;
+INSERT INTO borrar SELECT 'service_record.interesado'::regclass, t.id      FROM service_record.interesado t      JOIN revertir r ON r.id = t.registro_servicio_id;
+INSERT INTO borrar SELECT 'service_record.antecedentes'::regclass, t.id    FROM service_record.antecedentes t    JOIN revertir r ON r.id = t.registro_servicio_id;
+INSERT INTO borrar SELECT 'service_record.datos_operacion'::regclass, t.id FROM service_record.datos_operacion t JOIN revertir r ON r.id = t.registro_servicio_id;
+ANALYZE borrar;
 
 DO $$
 DECLARE
     f record;
     n bigint;
 BEGIN
-    SELECT count(*) INTO n FROM revertir WHERE version <> 0 OR status_id IS NOT NULL OR origen_id <> 2;
-    IF n > 0 THEN RAISE EXCEPTION '% loaded records were already edited in the application; nothing was deleted', n; END IF;
+    IF current_setting('sir.lote') <> '0' AND NOT EXISTS (SELECT 1 FROM lote_revertir) THEN
+        RAISE EXCEPTION 'batch % is not a finished load; nothing was deleted', current_setting('sir.lote');
+    END IF;
+
+    -- The application does not raise registro_servicio.version when only a party, a
+    -- payment or the property changes, so the content is compared with the load.
+    SELECT count(*) INTO n
+    FROM sir_migracion.migracion m
+    JOIN sir_migracion.huellas(ARRAY(SELECT id FROM lote_revertir)) h ON h.registro_id = m.registro_servicio_id
+    WHERE m.huella IS DISTINCT FROM h.huella;
+    IF n > 0 THEN RAISE EXCEPTION '% loaded records changed after the load; nothing was deleted', n; END IF;
+
+    -- References from rows that stay: foreign keys, and columns that hold record ids without one.
     FOR f IN
-        SELECT c.conrelid::regclass AS tabla, a.attname AS columna
+        SELECT c.conrelid::regclass AS tabla, a.attname AS columna, c.confrelid::regclass AS destino
         FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-        WHERE c.contype = 'f' AND c.confrelid = 'service_record.registro_servicio'::regclass
-        UNION SELECT 'service_record.antecedentes'::regclass, 'antecedente_registro_id'  -- has no foreign key
-        EXCEPT SELECT tabla, columna FROM propia
+        WHERE c.contype = 'f' AND c.confrelid IN (SELECT DISTINCT b.tabla FROM borrar b)
+        UNION
+        SELECT a.attrelid::regclass, a.attname, 'service_record.registro_servicio'::regclass
+        FROM pg_attribute a JOIN pg_class k ON k.oid = a.attrelid
+        WHERE k.relkind = 'r' AND k.relnamespace = 'service_record'::regnamespace AND a.atttypid IN ('int4'::regtype, 'int8'::regtype)
+          AND a.attname IN ('registro_servicio_id', 'servicio_id', 'service_record_id', 'antecedente_registro_id')
     LOOP
-        -- References between records of this same rollback are fine.
-        EXECUTE format('SELECT count(*) FROM %s t JOIN revertir r ON r.id = t.%I WHERE NOT EXISTS (SELECT 1 FROM revertir d WHERE d.id = %s)',
-                       f.tabla, f.columna,
-                       CASE WHEN f.tabla = 'service_record.registro_servicio'::regclass THEN 't.id'
-                            WHEN f.tabla IN (SELECT tabla FROM propia) THEN 't.registro_servicio_id' ELSE 'NULL' END) INTO n;
-        IF n > 0 THEN RAISE EXCEPTION '%.% references % loaded records; nothing was deleted', f.tabla, f.columna, n; END IF;
+        EXECUTE format('SELECT count(*) FROM %s t JOIN borrar b ON b.tabla = %L::regclass AND b.id = t.%I', f.tabla, f.destino, f.columna)
+             || CASE WHEN f.tabla IN (SELECT b.tabla FROM borrar b)
+                     THEN format(' WHERE NOT EXISTS (SELECT 1 FROM borrar d WHERE d.tabla = %L::regclass AND d.id = t.id)', f.tabla) ELSE '' END
+        INTO n;
+        IF n > 0 THEN RAISE EXCEPTION '%.% refers to loaded records % times; nothing was deleted', f.tabla, f.columna, n; END IF;
     END LOOP;
+    SELECT count(*) INTO n FROM service_record.incidencias i CROSS JOIN LATERAL unnest(i.record_id_baja) u(id) JOIN revertir r ON r.id = u.id;
+    IF n > 0 THEN RAISE EXCEPTION 'service_record.incidencias.record_id_baja refers to loaded records % times; nothing was deleted', n; END IF;
+
+    SET LOCAL session_replication_role = replica;
+    FOR f IN SELECT DISTINCT tabla FROM borrar LOOP
+        EXECUTE format('DELETE FROM %s t USING borrar b WHERE b.tabla = %L::regclass AND b.id = t.id', f.tabla, f.tabla);
+    END LOOP;
+    SET LOCAL session_replication_role = origin;
 END $$;
 
-SET LOCAL session_replication_role = replica;
-DELETE FROM service_record.datos_operacion t USING revertir r WHERE t.registro_servicio_id = r.id;
-DELETE FROM service_record.antecedentes    t USING revertir r WHERE t.registro_servicio_id = r.id;
-DELETE FROM service_record.interesado      t USING revertir r WHERE t.registro_servicio_id = r.id;
-DELETE FROM service_record.pago            t USING revertir r WHERE t.registro_servicio_id = r.id;
-DELETE FROM service_record.registro_servicio        t USING revertir r WHERE t.id = r.id;
-DELETE FROM service_record.solicitante              t USING revertir r WHERE t.id = r.solicitante_id;
-DELETE FROM service_record.propiedad                t USING revertir r WHERE t.id = r.propiedad_id;
-DELETE FROM service_record.subdivision              t USING revertir r WHERE t.id = r.subdivision_id;
-DELETE FROM service_record.datos_arrendamiento      t USING revertir r WHERE t.id = r.datos_arrendamiento_id;
-DELETE FROM service_record.datos_sentencia          t USING revertir r WHERE t.id = r.datos_sentencia_id;
-DELETE FROM service_record.datos_anotacion_marginal t USING revertir r WHERE t.id = r.detalles_anotacion_marginal_id;
-DELETE FROM service_record.multiple_operaciones     t USING revertir r WHERE t.id = r.datos_multi_operacione_id;
-SET LOCAL session_replication_role = origin;
-
-DELETE FROM sir_migracion.migracion m WHERE :lote IN (0, m.lote_id);
-UPDATE sir_migracion.lote l SET estado = 'revertido'
-WHERE fase = 'carga' AND estado = 'terminado' AND :lote IN (0, l.id);
-
--- The details must not be shared with a record that stays.
-DO $$
-DECLARE
-    c text;
-    n bigint;
-BEGIN
-    FOREACH c IN ARRAY '{solicitante_id,propiedad_id,subdivision_id,datos_arrendamiento_id,datos_sentencia_id,detalles_anotacion_marginal_id,datos_multi_operacione_id}'::text[] LOOP
-        EXECUTE format('SELECT count(*) FROM service_record.registro_servicio t JOIN revertir r USING (%I)', c) INTO n;
-        IF n > 0 THEN RAISE EXCEPTION '% records that stay use a deleted %', n, c; END IF;
-    END LOOP;
-END $$;
+DELETE FROM sir_migracion.migracion WHERE lote_id IN (SELECT id FROM lote_revertir);
+UPDATE sir_migracion.lote SET estado = 'revertido' WHERE id IN (SELECT id FROM lote_revertir);
 
 SELECT count(*) AS registros_revertidos FROM revertir;

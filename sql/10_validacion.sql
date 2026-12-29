@@ -6,6 +6,8 @@
 -- Rules: ACUERDO_IFREO / MigracionSIR and, where they are silent, the previous
 -- Flyway procedures. See docs/contexto-negocio.md.
 
+\set ON_ERROR_STOP on
+SAVEPOINT exige_transaccion;  -- fails here, before any change, when -1 is missing
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 

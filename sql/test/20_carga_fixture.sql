@@ -25,6 +25,10 @@ INSERT INTO sir_raw.imxoperacion (id_gabinete, tipo_caso, tomo, registro, acto, 
     ('22', '1', 'UNICO', '522', 'DONACION', '01/03/2020 09:00:00', 'SIR-22', NULL),  -- own folio: another request
     ('23', '8', NULL, NULL, NULL,           '01/03/2020 09:00:00', NULL, NULL);      -- certificate: not migrated
 
+-- A multi-operation without folio, and its child.
+INSERT INTO sir_raw.imxoperacion (id_gabinete, tipo_caso, acto, fprelacion) VALUES
+    ('30', '9', NULL, '02/03/2020 09:00:00'), ('31', '1', 'DONACION', '02/03/2020 09:00:00');
+
 -- A record created by the application, which the migration must never touch.
 INSERT INTO service_record.registro_servicio (seccion_id, folio, origen_id) VALUES (1, 'APP-1', 1);
 INSERT INTO service_record.pago (registro_servicio_id, folio) SELECT id, 'APP' FROM service_record.registro_servicio;

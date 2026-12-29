@@ -65,7 +65,8 @@ BEGIN
     PERFORM pg_temp.es('children', (SELECT string_agg(concat_ws('|', folio, seccion_id, acto_id, nomenclatura_antecedente, fecha_prelacion), ' + ' ORDER BY folio)
         FROM service_record.datos_operacion WHERE registro_servicio_id = r.id),
         'SIR-3-1|1|2|1;UNICO;200|2020-03-01 09:00:00 + SIR-3-2|2|3|2020-03-01 09:00:00');
-    PERFORM pg_temp.es('no orphan children', (SELECT count(*) FROM service_record.datos_operacion), 2::bigint);
+    PERFORM pg_temp.es('no orphan children', (SELECT count(*) FROM service_record.datos_operacion), 3::bigint);
+    PERFORM pg_temp.es('child of a multi-operation without folio', (SELECT coalesce(folio, 'null') FROM service_record.datos_operacion WHERE registro_servicio_id = (pg_temp.reg('imxoperacion', 30)).id), 'null');
 
     -- Untouched: application records and the application inbox
     PERFORM pg_temp.es('application record', (SELECT count(*) FROM service_record.registro_servicio WHERE folio = 'APP-1' AND origen_id = 1 AND vigencia = 'VIGENTE'), 1::bigint);

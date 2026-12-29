@@ -44,16 +44,66 @@ run -1 -f 20_carga.sql >/dev/null
 [ "$(content)" = "$loaded" ] || { echo "second load wrote rows" >&2; exit 1; }
 echo "OK reload"
 
-# Rollback: refuses records already used by the application, else leaves no trace.
-used="FROM sir_migracion.migracion m WHERE m.registro_servicio_id = r.id AND m.tabla_origen = 'imxac'"
-run -c "UPDATE service_record.registro_servicio r SET version = 1 $used"
-if run -1 -f 90_revertir_carga.sql >/dev/null 2>&1; then echo "rollback deleted an edited record" >&2; exit 1; fi
-run -c "UPDATE service_record.registro_servicio r SET version = 0 $used"
-run -c "INSERT INTO service_record.antecedentes (registro_servicio_id, antecedente_registro_id)
-        SELECT a.id, m.registro_servicio_id FROM service_record.registro_servicio a, sir_migracion.migracion m WHERE a.folio = 'APP-1' AND m.tabla_origen = 'imxac'"
-if run -1 -f 90_revertir_carga.sql >/dev/null 2>&1; then echo "rollback deleted a referenced record" >&2; exit 1; fi
-run -c "DELETE FROM service_record.antecedentes a USING service_record.registro_servicio r WHERE r.id = a.registro_servicio_id AND r.folio = 'APP-1'"
+# Rollback: any use of a loaded record by the application stops it. Each change runs
+# in the same transaction as the rollback, so a refusal also undoes the change.
+R="(SELECT registro_servicio_id FROM sir_migracion.migracion WHERE tabla_origen = 'imxoperacion' AND id_gabinete = 3)"  # multi-operation
+B="(SELECT registro_servicio_id FROM sir_migracion.migracion WHERE tabla_origen = 'imxlibros01' AND id_gabinete = 1)"   # book
+APP="(SELECT id FROM service_record.registro_servicio WHERE folio = 'APP-1')"
+OFF="SET LOCAL session_replication_role = replica"  # only to skip parent rows that do not matter here
+RELLENO="CREATE FUNCTION pg_temp.relleno(t text) RETURNS TABLE (relleno jsonb) LANGUAGE sql AS \$\$
+    SELECT coalesce(jsonb_object_agg(column_name, CASE WHEN data_type = 'boolean' THEN 'true' WHEN data_type ~ 'time|date' THEN '\"2020-01-01\"' ELSE '\"1\"' END::jsonb), '{}')
+    FROM information_schema.columns WHERE table_schema = 'service_record' AND table_name = t AND is_nullable = 'NO'
+      AND column_name NOT IN ('registro_servicio_id', 'background_id', 'record_id_baja') \$\$"
+refuses() {
+    local out
+    if out=$(run -1 -c "$RELLENO" -c "$OFF" -c "$2" -c "SET LOCAL session_replication_role = origin" -f 90_revertir_carga.sql 2>&1); then echo "rollback accepted: $1" >&2; exit 1; fi
+    [[ $out == *"nothing was deleted"* ]] || { echo "$1: $out" >&2; exit 1; }
+}
+S=service_record
+refuses "record edited"       "UPDATE $S.registro_servicio SET version = 1 WHERE id = $B"
+refuses "record deactivated"  "UPDATE $S.registro_servicio SET activo = NOT activo WHERE id = $B"
+refuses "party added"         "INSERT INTO $S.interesado (registro_servicio_id, nombre) VALUES ($B, 'NEW')"
+refuses "party edited"        "UPDATE $S.interesado SET nombre = 'NEW' WHERE registro_servicio_id = $B"
+refuses "party deleted"       "DELETE FROM $S.interesado WHERE registro_servicio_id = $B"
+refuses "payment added"       "INSERT INTO $S.pago (registro_servicio_id, folio) VALUES ($B, 'NEW')"
+refuses "antecedent added"    "INSERT INTO $S.antecedentes (registro_servicio_id, tomo) VALUES ($B, 'NEW')"
+refuses "property edited"     "UPDATE $S.propiedad SET calle = 'NEW' WHERE id = (SELECT propiedad_id FROM $S.registro_servicio WHERE id = $B)"
+refuses "applicant edited"    "UPDATE $S.solicitante SET nombre = 'NEW' WHERE id = (SELECT solicitante_id FROM $S.registro_servicio WHERE id = $B)"
+refuses "operation edited"    "UPDATE $S.datos_operacion SET estatus_id = 1 WHERE registro_servicio_id = $R"
+refuses "linked antecedent"   "INSERT INTO $S.antecedentes (registro_servicio_id, antecedente_registro_id) VALUES ($APP, $B)"
+refuses "shared property"     "UPDATE $S.registro_servicio SET propiedad_id = (SELECT propiedad_id FROM $S.registro_servicio WHERE id = $B) WHERE id = $APP"
+refuses "assignment (no FK)"  "INSERT INTO $S.registro_servicio_asignacion SELECT (jsonb_populate_record(NULL::$S.registro_servicio_asignacion, jsonb_build_object('registro_servicio_id', $B) || relleno)).* FROM pg_temp.relleno('registro_servicio_asignacion')"
+refuses "incident (array)"    "INSERT INTO $S.incidencias SELECT (jsonb_populate_record(NULL::$S.incidencias, jsonb_build_object('record_id_baja', jsonb_build_array($B)) || relleno)).* FROM pg_temp.relleno('incidencias')"
+refuses "antecedent report"   "INSERT INTO $S.reporte_antecedente SELECT (jsonb_populate_record(NULL::$S.reporte_antecedente, jsonb_build_object('background_id', (SELECT min(id) FROM $S.antecedentes)) || relleno)).* FROM pg_temp.relleno('reporte_antecedente')"
+if run -1 -v lote=999999 -f 90_revertir_carga.sql >/dev/null 2>&1; then echo "rollback accepted an unknown batch" >&2; exit 1; fi
+
+# Without -1 nor ON_ERROR_STOP the scripts must not do half of the work.
+control() { content; run -At -c "SELECT count(*), count(*) FILTER (WHERE estado = 'terminado') FROM sir_migracion.lote" -c "SELECT count(*) FROM sir_migracion.migracion" \
+    -c "SELECT count(*) FROM sir_migracion.incidencias"; }
+before=$(control)
+for f in 10_validacion 20_carga 90_revertir_carga; do psql -X -q -d "$DB" -f $f.sql >/dev/null 2>&1 || true; done
+[ "$(control)" = "$before" ] || { echo "a script without -1 changed data" >&2; diff <(echo "$before") <(control) >&2; exit 1; }
 [ "$(content)" = "$loaded" ] || { echo "a refused rollback changed data" >&2; exit 1; }
+echo "OK refusals"
+
+# Reconciliation: clean now, and it notices every kind of damage.
+run -1 -f 80_conciliacion.sql >/dev/null
+detects() { if run -1 -c "$OFF" -c "$2" -f 80_conciliacion.sql >/dev/null 2>&1; then echo "reconciliation missed: $1" >&2; exit 1; fi; }
+detects "act"          "UPDATE $S.propiedad SET acto_contrato_id = NULL"
+detects "reserva"      "UPDATE $S.propiedad SET reserva_id = NULL"
+detects "contract"     "UPDATE $S.datos_operacion SET fecha_prelacion = NULL"
+detects "active"       "UPDATE $S.registro_servicio SET activo = NOT activo WHERE id = $B"
+detects "inscription"  "UPDATE $S.registro_servicio SET finscripcion = NULL"
+detects "priority"     "UPDATE $S.registro_servicio SET fecha_prelacion = NULL"
+detects "notary"       "UPDATE $S.registro_servicio SET solicitante_id = NULL"
+detects "party type"   "UPDATE $S.interesado SET tipo_interesado_id = 9"
+detects "amount"       "UPDATE $S.pago SET monto = 1"
+detects "antecedents"  "DELETE FROM $S.antecedentes"
+detects "children"     "DELETE FROM $S.datos_operacion"
+detects "subdivision"  "DELETE FROM $S.subdivision"
+detects "lost record"  "DELETE FROM $S.registro_servicio WHERE id = $B"
+echo "OK reconciliation"
+
 run -1 -f 90_revertir_carga.sql >/dev/null
 [ "$(content)" = "$empty" ] || { echo "rollback left rows:" >&2; diff <(echo "$empty") <(content) >&2; exit 1; }
 run -1 -f 20_carga.sql >/dev/null
