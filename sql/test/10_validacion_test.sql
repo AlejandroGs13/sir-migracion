@@ -29,7 +29,7 @@ BEGIN
         ('$1,234.50', 1234.50), ('300.', 300), ('1 000', 1000), ('-2', NULL), ('12,34', NULL), ('abc', NULL)) x(v, e);
 
     -- Scope: certificates and unknown case types are not staged
-    PERFORM pg_temp.es('staged rows', (SELECT count(*) FROM sir_staging.registro), 13::bigint);
+    PERFORM pg_temp.es('staged rows', (SELECT count(*) FROM sir_staging.registro), 14::bigint);
     PERFORM pg_temp.es('bad tipo_caso', pg_temp.codigos('imxoperacion', 5), 'tipo_caso:tipo_caso_no_valido');
     PERFORM pg_temp.es('certificate', pg_temp.codigos('imxoperacion', 4), '');
 
@@ -71,6 +71,9 @@ BEGIN
     PERFORM pg_temp.es('one active match', (SELECT antecedente_coincidencias FROM sir_staging.registro WHERE tabla_origen = 'imxlibros01' AND id_gabinete = 2), 1);
     PERFORM pg_temp.es('not found keeps key', (SELECT antecedente_tomo || ';' || antecedente_registro FROM sir_staging.registro WHERE tabla_origen = 'imxlibros01' AND id_gabinete = 3), 'A1;9');
 
+    -- Equivalences approved by the business area
+    PERFORM pg_temp.es('act equivalence', (SELECT acto_id::int FROM sir_staging.registro WHERE tabla_origen = 'imxlibros01' AND id_gabinete = 10), 6);
+    PERFORM pg_temp.es('act equivalence has no finding', pg_temp.codigos('imxlibros01', 10), '');
     -- Act is looked up in the section of the row, ignoring a "(n) " prefix; section 9 accepts any
     PERFORM pg_temp.es('act in section 7', (SELECT acto_id FROM sir_staging.registro WHERE tabla_origen = 'imxoperacion' AND id_gabinete = 2), 5);
     PERFORM pg_temp.es('act in section 9', (SELECT acto_id FROM sir_staging.registro WHERE tabla_origen = 'imxoperacion' AND id_gabinete = 3), 3);

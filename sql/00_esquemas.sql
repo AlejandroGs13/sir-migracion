@@ -65,6 +65,19 @@ CREATE TABLE IF NOT EXISTS sir_migracion.incidencias (
 );
 CREATE INDEX IF NOT EXISTS incidencias_lote_idx ON sir_migracion.incidencias (lote_id);
 
+-- SIR acts written differently from the IFREO catalog. By name, because catalog
+-- ids may differ between databases. Add here the ones the business area confirms.
+CREATE TABLE IF NOT EXISTS sir_migracion.equivalencia_acto (
+    seccion_id    int  NOT NULL CHECK (seccion_id BETWEEN 1 AND 9),
+    acto_sir      text NOT NULL,
+    acto_catalogo text NOT NULL,
+    PRIMARY KEY (seccion_id, acto_sir)
+);
+INSERT INTO sir_migracion.equivalencia_acto VALUES
+    (1, 'COMPRA VENTA PRIVADA', 'COMPRAVENTA PRIVADA'),
+    (1, 'PROCEDE',              'PROCEDE / INSUS / RAN / CORETT')
+ON CONFLICT DO NOTHING;
+
 COMMENT ON SCHEMA sir_migracion IS 'Control de la migración manual de SIR (repositorio sir-migracion)';
 COMMENT ON SCHEMA sir_staging IS 'Datos de SIR tipados y validados, previos a la carga en IFREO';
 COMMENT ON COLUMN sir_migracion.incidencias.severidad IS 'error: dato comprobablemente incorrecto; observacion: dato por revisar que no es un error';

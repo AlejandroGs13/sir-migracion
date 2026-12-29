@@ -3,7 +3,8 @@ SET session_replication_role = replica;  -- catalogs without their parent rows
 TRUNCATE catalogs.actos, catalogs.notario, catalogs.reserva CASCADE;
 INSERT INTO catalogs.actos (id, descripcion_acto, seccion_id, origen_id, activo) VALUES
     (1, 'DONACION', 1, 1, false), (2, 'DONACION', 1, 1, true), (3, 'EMBARGO', 2, 1, true),
-    (4, 'CONVENIO MODIFICATORIO', 2, 1, true), (5, 'CONVENIO MODIFICATORIO', 7, 1, true);
+    (4, 'CONVENIO MODIFICATORIO', 2, 1, true), (5, 'CONVENIO MODIFICATORIO', 7, 1, true),
+    (6, 'COMPRAVENTA PRIVADA', 1, 1, false);
 INSERT INTO catalogs.notario (id, numero, notario, origen_id) VALUES (85, 0, 'FORANEO', 2), (10, 10, 'LOCAL', 2), (11, 77, 'OTRO ORIGEN', 1);
 INSERT INTO catalogs.reserva (id, reserva) VALUES (1, 'DE DOMINIO');
 SET session_replication_role = origin;
@@ -28,7 +29,8 @@ INSERT INTO sir_raw.imxlibros01 (id_gabinete, tomo, registro, acto, notario, vol
     (6, 'A2', '1', NULL, NULL, NULL, '1;A3;1', NULL, NULL, NULL),
     (7, 'A3', '1', NULL, NULL, NULL, '1;0;0', '01/01/1899', NULL, NULL),
     (8, 'A3', '1', NULL, NULL, NULL, NULL, '1-2-2000', NULL, NULL),
-    (9, '0', '0', NULL, NULL, NULL, NULL, '01 DE FEBRERO 1937', NULL, NULL);
+    (9, '0', '0', NULL, NULL, NULL, NULL, '01 DE FEBRERO 1937', NULL, NULL),
+    (10, 'A4', '1', 'COMPRA VENTA PRIVADA', NULL, NULL, NULL, NULL, NULL, NULL);          -- known equivalence
 INSERT INTO sir_raw.imxac (id_gabinete, tomo, registro) VALUES (1, 'A1', '1');
 INSERT INTO sir_raw.imxoperacion (id_gabinete, tipo_caso, tomo, registro, acto, fprelacion, folio_recibo, monto_recibo) VALUES
     (1, '1', 'UNICO', '100', 'DONACION', '01/02/2020 10:20:30', 'EX123', '$1,234.50'),

@@ -117,10 +117,17 @@ ANALYZE llave;
 
 -- Section 9 groups operations of any section, so it accepts every act.
 CREATE TEMP TABLE cat_acto ON COMMIT DROP AS
-SELECT DISTINCT ON (s.seccion_id, nombre) s.seccion_id::int, sir_staging.limpio(c.descripcion_acto) AS nombre, c.id
-FROM catalogs.actos c CROSS JOIN LATERAL (VALUES (c.seccion_id), (9)) s(seccion_id)
-WHERE sir_staging.limpio(c.descripcion_acto) IS NOT NULL
-ORDER BY s.seccion_id, nombre, c.origen_id = 6, NOT c.activo, c.id;  -- own acts before ERPP ones
+WITH acto AS (
+    SELECT id, seccion_id, sir_staging.limpio(descripcion_acto) AS nombre, origen_id, activo FROM catalogs.actos
+)
+SELECT DISTINCT ON (s.seccion_id, x.nombre) s.seccion_id::int, x.nombre, x.id
+FROM (SELECT *, false AS equivalente FROM acto
+      UNION ALL
+      SELECT a.id, a.seccion_id, e.acto_sir, a.origen_id, a.activo, true
+      FROM sir_migracion.equivalencia_acto e JOIN acto a ON a.seccion_id = e.seccion_id AND a.nombre = e.acto_catalogo) x
+CROSS JOIN LATERAL (VALUES (x.seccion_id), (9)) s(seccion_id)
+WHERE x.nombre IS NOT NULL
+ORDER BY s.seccion_id, x.nombre, x.equivalente, x.origen_id = 6, NOT x.activo, x.id;  -- own acts before ERPP ones
 ANALYZE cat_acto;
 
 -- Each distinct date is converted once: 0.4M values instead of 3.4M.
