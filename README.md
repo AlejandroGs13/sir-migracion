@@ -2,7 +2,7 @@
 
 Migración manual de SIR (Oracle, esquema `SIRDBA1`) a IFREO (PostgreSQL).
 
-No forma parte de Flyway ni se ejecuta al iniciar la aplicación. Se ejecuta cuando hace falta, con un solo comando, en una base **local**.
+No forma parte de Flyway ni se ejecuta al iniciar la aplicación. Se ejecuta cuando hace falta, con un solo comando, desde tu computadora. El resultado se guarda en una base **local** o en la base de un **servidor de desarrollo**.
 
 > **No subas dumps, CSV ni logs a este repositorio.** Contienen datos personales. `dump/`, `out/` y `local.env` ya están en `.gitignore`.
 
@@ -72,12 +72,70 @@ El detalle está en `out/migrar.log`. Puede contener datos personales: no lo com
 | `Docker is not running` | Abre Docker Desktop y espera a que inicie |
 | `has no IFREO tables` | Inicia `ifreo-back` una vez con esa base |
 | `an application is connected` | Detén `ifreo-back` |
-| `only runs against a local database` | El script no trabaja con bases remotas, a propósito |
-| `could duplicate them` | La base tiene registros de SIR que no cargaron estos scripts. Usa una base local nueva |
+| `It must be local` | `PGHOST` es para tu base local. Para un servidor usa `--servidor` |
+| `could duplicate them` | La base tiene registros de SIR que no cargaron estos scripts. Usa una base local nueva; en el servidor, revisa con el equipo quién los cargó |
+| `cannot replace the previous load` | El servidor ya tiene una carga de SIR, y reemplazarla requiere un superusuario |
+| `ids are already in use` | Se crearon demasiados registros desde que se prepararon los datos. Repite con `--servidor --solo-cargar` |
+| `was prepared for` / `the catalogs of ... changed` | Lo preparado es para otro servidor, o sus catálogos cambiaron. Repite con `--servidor --solo-cargar` |
+| `the server does not answer` | Se cortó la conexión. Cuando vuelva, ejecuta `./migrar.sh --solo-enviar` |
+| `cannot create schemas` | Pide el permiso `CREATE` sobre la base del servidor |
+| `this computer needs that version` | Instala en tu computadora la versión de PostgreSQL del servidor, o una posterior |
 | `loaded records changed after the load` | Alguien modificó registros migrados. El script no los borra para no perder ese trabajo |
 | `table ... is not in the dump` | El dump está incompleto o no es el correcto |
 | `ORA-01017` (contraseña) | Se perdió el `local.env` original. Borra el Oracle local y repite: `docker rm -f sir-oracle; docker volume rm sir-oracle-data` |
 | Falló el paso 3 o 4 | Corrige la causa y repite sin pasar por Oracle: `./migrar.sh --solo-cargar` |
+
+## Cargar en el servidor de desarrollo
+
+Todo el trabajo pesado se hace en tu computadora: Oracle, la validación, la carga y la comparación contra SIR. Al servidor solo se envían las filas finales.
+
+### Antes de empezar
+
+- Avisa al equipo y pide un **respaldo** de la base del servidor.
+- Despliega primero la versión de `ifreo-back` que incluye las migraciones V283 y V284.
+- Conéctate a la red o VPN desde la que se llega a la base.
+- Tu PostgreSQL local debe tener la misma versión que el servidor, o una posterior.
+- Agrega a `local.env` los datos de la base. Son los de **PostgreSQL**, no los de Tomcat:
+
+  ```bash
+  SERVER_PGHOST=servidor
+  SERVER_PGPORT=5432
+  SERVER_PGDATABASE=base
+  SERVER_PGUSER=usuario
+  ```
+
+  La contraseña se pide al ejecutar. Si prefieres guardarla, agrega `SERVER_PGPASSWORD='...'` entre comillas simples.
+- Ese usuario debe poder leer todas las tablas, escribir en las de `service_record` y crear esquemas en la base. El dueño de la base ya puede.
+
+### Ejecutar
+
+```bash
+./migrar.sh --servidor
+```
+
+Si ya cargaste ese dump en tu base local, los datos de SIR siguen ahí y puedes omitir Oracle:
+
+```bash
+./migrar.sh --servidor --solo-cargar
+```
+
+Antes de cambiar algo muestra la base de destino y pide escribir `servidor:puerto/base` para confirmar.
+
+### Qué hace
+
+| Etapa | Dónde trabaja |
+|---|---|
+| Copia la estructura y los catálogos del servidor a una base temporal (`sir_preparacion`) | Lectura breve en el servidor |
+| Valida, carga y compara contra SIR en esa base temporal | Tu computadora |
+| Envía las filas finales, comprueba que llegaron completas y las guarda | Servidor |
+
+### Qué debes saber
+
+- **La aplicación puede seguir encendida en la primera carga.** No se bloquean tablas, y los registros de SIR aparecen todos juntos al final.
+- **Si algo falla o se corta la conexión, el servidor queda como estaba.** Lo preparado se conserva en tu computadora; para enviarlo otra vez: `./migrar.sh --solo-enviar`. Ese comando comprueba primero si ya se había guardado, así que no duplica nada.
+- **Reemplazar una carga anterior exige más.** El usuario del servidor debe ser superusuario. Además, mientras se borra la carga anterior y se envía la nueva, la aplicación no puede guardar cambios en los registros ni, en algunos casos, consultar documentos. Hazlo fuera del horario de trabajo.
+- **Tiempo y espacio.** En un ensayo con el volumen real (868,631 registros y 19 millones de filas de documentos) la preparación local tardó 17 minutos, sin contar Oracle, y el envío 6. Ese ensayo fue contra una base en la misma computadora: por red depende de la conexión, porque se envían unos 4 GB (cerca de 30 minutos a 20 Mbps). En el servidor ocupa unos 6 GB, y necesita espacio adicional mientras guarda.
+- No lo uses en producción sin un plan aprobado. Cuando se empiecen a modificar registros migrados en la aplicación, ya no se podrán reemplazar con un dump nuevo: haría falta un script de actualización, que no existe.
 
 ## Usar otra base u otro puerto
 
@@ -87,7 +145,7 @@ Agrega a `local.env` lo que necesites cambiar:
 PGDATABASE=ifreo_pruebas
 PGPORT=5433
 PGUSER=mi_usuario
-PGPASSWORD=mi_contraseña
+PGPASSWORD='mi_contraseña'
 ```
 
 ## Consultar el Oracle local
@@ -122,6 +180,7 @@ psql -X -1 -v ON_ERROR_STOP=1 -d ifreo -f sql/10_validacion.sql
 | `85_conciliacion_documentos.sql` | Compara los documentos contra SIR. Falla si hay diferencias |
 | `91_revertir_documentos.sql` | Deshace la carga de documentos. Va antes que `90` |
 | `90_revertir_carga.sql` | Deshace la carga de registros |
+| `70_envio_reserva.sql`, `75_envio_verificacion.sql` | Reservan los identificadores en el servidor y comprueban lo recibido. Solo funcionan dentro de `migrar.sh --servidor` |
 
 Los actos que SIR escribe distinto se agregan en `sir_migracion.equivalencia_acto` (`sql/00_esquemas.sql`).
 
@@ -130,13 +189,10 @@ Los actos que SIR escribe distinto se agregan en `sir_migracion.equivalencia_act
 Usan bases temporales que se borran al terminar. Necesitan la base local `ifreo`, de la que solo copian la estructura y los catálogos.
 
 ```bash
-sql/test/run.sh           # los scripts SQL
-sql/test/migrar_test.sh   # migrar.sh
+sql/test/run.sh            # los scripts SQL
+sql/test/migrar_test.sh    # migrar.sh en una base local
+sql/test/servidor_test.sh  # migrar.sh --servidor, con una base local que hace de servidor
 ```
-
-## Base compartida o producción
-
-Este proyecto **no** está listo para ejecutarse ahí. Antes se necesita un plan aprobado y un respaldo. Además, después de que se empiecen a modificar registros migrados en la aplicación, ya no se pueden reemplazar con un dump nuevo: haría falta un script de actualización, que no existe.
 
 ## Más información
 

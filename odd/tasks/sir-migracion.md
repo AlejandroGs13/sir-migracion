@@ -10,7 +10,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 - **S2** It never runs on app startup: "ahorita nos e debe ejecutar en cada corrida de la app". Execution is manual: "o puede ser un script directo en sql de postgrest que se ejecute manual mente". *Assumption:* option 2 of the analysis (phased SQL scripts + procedures outside Flyway, `run.sh`), chosen under "hagamos esto de la mejor manera con todo lo ya analizado".
 - **S3** Source is the Oracle Data Pump export: "ya tengo un .dmp de la base de datos de oracle pesa 3gb". Observed: expdp, Oracle 11.2.0, Windows, charset WE8MSWIN1252, schema SIRDBA1; contains IMXOPERACION, IMXLIBROS01, IMXHIPOTECAS, IMXARRENDAMIENTO, IMXAC, IMXRESOLUCIONES, IMXPLANESTATAL, IMX_DOCUMENTO, IMX_PAGINA, IMX_VOLUMEN, plus IMXCERTIFICADOS, IMXCOMERCIO, IMXINDICE (not handled today).
 - **S4** Fix every finding of the analysis ("resolvamos todo lo demas"): H1–H16 in `analisis-migracion-sir.html`, including antecedent linking (H13) and office (H14).
-- **S5** *Assumption:* the shared database `difreodb` stays read-only for this work ("no modifiques nada solo analizamos peudes hacer select"); all writes go to a local database until the user approves otherwise.
+- **S5** The shared database is only changed by the user, with `migrar.sh --servidor` ("lo que podemos modificar actualmente en un ambiende de desarrollo que tenemos en un servidor tomcat"). *Assumption:* this session never connects to it for writing without a new explicit yes; the heavy work stays in the local computer ("para no saturar el servidor tomcat que haya opcion de correrlo en local pero que modifique el servidor").
 
 ## Tasks
 
@@ -27,6 +27,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
 | T9 | S4 | inline | done | Application started from the local branch against local `ifreo`; V282, V283 and V284 applied; data identical before and after; reconciliation 80 and 85 without differences; detail, liens, documents and traslative history checked through the API. Inscription date fixed in ifreo-back `d77c8605` (L29). |
 | T10 | S3, S4 | inline | done | `migrar.sh`: one command from the dump in `dump/` to the reconciled load; README in Spanish with all the instructions. Tests: `sql/test/migrar_test.sh`. |
+| T11 | S5 | inline | done | `migrar.sh --servidor` and `--solo-enviar`: local preparation, one transaction in the server. RED then GREEN with `sql/test/servidor_test.sh`. |
 
 ## Log
 
@@ -114,4 +115,10 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Fixed in `oracle.sh`: `start` could wait forever (`grep -q` with `pipefail`), and `load` now runs ANALYZE (the document reconciliation went from over 16 minutes, cancelled, to 2 min 18 s).
   - The full run was done in two parts: dump to `sir_raw` before the ANALYZE change, then `load` and `--solo-cargar` after it.
   - Not tested on Linux.
-- **Next:** private GitHub repository, if approved, without this log; the front-end screens, if approved; then the checks before the real load.
+- **L31** (2026-12-29, verbatim): "no crees el repositorio yo subo todo solo agrega los commits ahorita en local"; "dices que aun no esta lista para produccion, que falta para poder probar en un ambiernte de desarrollo o qa"; "lo que podemos modificar actualmente en un ambiende de desarrollo que tenemos en un servidor tomcat , si configura el script para poder hacer esto, pero para no saturar el servidor tomcat que haya opcion de correrlo en local pero que modifique el servidor". Results:
+  - Design: temporary local copy with the structure and catalogs of the server; ids start a million after the server's last one, so no table is locked and the first load needs neither superuser nor a stopped application. COMMIT is the last line sent.
+  - Rehearsal with the real volume against another local database owned by a normal user: 868,631 records and 19,020,765 documents, same content as `ifreo`; 17 min local work, 6 min sending, 3.9 GB sent, 5.8 GB stored. It ran before the corrections below, which do not change how rows are sent.
+  - Independent verifier: one blocker, `--solo-enviar` did not tell apart two servers that only differ in the port; fixed (port in the target, hash of the catalogs). Also fixed: PREP_DATABASE could delete any local database, a connection lost after COMMIT was reported as a failure, missing CREATE permission was only noticed at the end.
+  - The tests use their own LOCAL_ENV, so they never read a `local.env` that points to a server.
+  - Not covered: a real remote server, ERPP volume (11.8 million records), Linux.
+- **Next:** the user uploads the repository and runs the first load in the development server.

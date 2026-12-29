@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PGDATABASE="sir_test_migrar_$$"
 export OUT_DIR; OUT_DIR=$(mktemp -d)
+export LOCAL_ENV="$OUT_DIR/local.env"  # never the real one: it may point to a server
 export DUMP_DIR="$OUT_DIR/dump"; mkdir "$DUMP_DIR"
 run() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 count() { run -At -c "SELECT count(*) || ' ' || coalesce(max(id), 0) FROM service_record.registro_servicio"; }
@@ -17,7 +18,7 @@ refuses() {  # $1 = expected message, $2 = answer to the question, rest = comman
 createdb "$PGDATABASE"
 trap 'dropdb --if-exists "$PGDATABASE"; rm -r "$OUT_DIR"' EXIT
 
-refuses "only runs against a local database" "" env PGHOST=172.17.0.1 ./migrar.sh
+refuses "It must be local" "" env PGHOST=172.17.0.1 ./migrar.sh
 refuses "there is no .dmp file" "" ./migrar.sh
 touch "$DUMP_DIR/a.dmp" "$DUMP_DIR/b.DMP"
 refuses "leave only one .dmp file" "" ./migrar.sh
