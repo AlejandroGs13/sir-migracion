@@ -1,2 +1,5 @@
 out/
 local.env
+dump/*
+!dump/.gitkeep
+*.[dD][mM][pP]

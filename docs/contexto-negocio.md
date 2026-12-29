@@ -1,6 +1,6 @@
 # Business context: SIR -> IFREO migration
 
-Fuente: 6 archivos de Google Drive (cuenta salinaskycifreo), leidos en solo lectura el 2026-12-17.
+Fuente: 6 archivos de Google Drive, leidos en solo lectura el 2026-12-17.
 
 | Abreviatura | Archivo | fileId |
 |---|---|---|

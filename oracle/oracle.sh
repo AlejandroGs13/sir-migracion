@@ -7,14 +7,14 @@
 #           (import all: every other table in the dump, to browse it in Oracle)
 #   export  write one CSV + one Postgres DDL file per table into $OUT_DIR
 #   load    create schema sir_raw in Postgres and \copy every CSV into it
-#   stop    remove the container (data stays in volume sir-oracle-data)
+#   stop    remove the container (data stays in volume <container>-data)
 #
 # env: DUMP_FILE (required for start), ORACLE_PASSWORD (required), TABLES_FILE,
-#      OUT_DIR (default ./out), PGHOST/PGPORT/PGDATABASE/PGUSER (load)
+#      ORACLE_CONTAINER (default sir-oracle), OUT_DIR (default ./out), PGHOST/PGPORT/PGDATABASE/PGUSER (load)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CONTAINER=sir-oracle
+CONTAINER="${ORACLE_CONTAINER:-sir-oracle}"
 IMAGE=gvenzl/oracle-free:23-slim-faststart
 OUT_DIR="${OUT_DIR:-$HERE/../out}"
 : "${ORACLE_PASSWORD:?set ORACLE_PASSWORD}"
@@ -33,13 +33,17 @@ case "${1:-}" in
     # Port only on localhost; data in a named volume so it survives restarts.
     docker run -d --name "$CONTAINER" \
       -p 127.0.0.1:1521:1521 \
-      -v sir-oracle-data:/opt/oracle/oradata \
+      -v "$CONTAINER-data":/opt/oracle/oradata \
       -e ORACLE_PASSWORD="$ORACLE_PASSWORD" \
       -v "$DUMP_FILE:/dumps/sir.dmp:ro" \
       -v "$(cd "$OUT_DIR" && pwd):/out" \
       "$IMAGE" >/dev/null
     echo "waiting for Oracle..."
-    until docker logs "$CONTAINER" 2>&1 | grep -q "DATABASE IS READY TO USE"; do sleep 5; done
+    # not grep -q: it closes the pipe early, and with pipefail the wait never ends
+    until docker logs "$CONTAINER" 2>&1 | grep "DATABASE IS READY TO USE" >/dev/null; do
+      [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] || { docker logs --tail 20 "$CONTAINER"; echo "Oracle stopped" >&2; exit 1; }
+      sleep 5
+    done
     echo "Oracle ready"
     ;;
 
@@ -156,6 +160,7 @@ SQL
         -c "DROP TABLE IF EXISTS sir_raw.$lower" \
         -f "$OUT_DIR/$lower.ddl.sql" \
         -c "\\copy sir_raw.$lower FROM '$OUT_DIR/$lower.csv' WITH (FORMAT csv)" \
+        -c "ANALYZE sir_raw.$lower" \
         -c "SELECT '  rows: ' || count(*) FROM sir_raw.$lower" -At
     done
     ;;

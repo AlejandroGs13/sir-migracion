@@ -26,6 +26,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T7b | S4 | inline | done | `sql/40_documentos.sql`, `85`, `91`: 19,020,765 rows for 867,990 records in local `ifreo`. RED then GREEN with `sql/test/run.sh`; reconciliation without differences in any record; full rollback (91, 90) rehearsed at full size and undone. |
 | T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
 | T9 | S4 | inline | done | Application started from the local branch against local `ifreo`; V282, V283 and V284 applied; data identical before and after; reconciliation 80 and 85 without differences; detail, liens, documents and traslative history checked through the API. Inscription date fixed in ifreo-back `d77c8605` (L29). |
+| T10 | S3, S4 | inline | done | `migrar.sh`: one command from the dump in `dump/` to the reconciled load; README in Spanish with all the instructions. Tests: `sql/test/migrar_test.sh`. |
 
 ## Log
 
@@ -108,4 +109,9 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Independent verification found one blocker: a migrated record inscribed by the application would show no date, or the old one. Fixed in the same commit with its own test.
   - Not covered: the certificate PDF and a full `save()` against PostgreSQL (mock test only).
   - Advisories: 14 SIR dates are in the future (maximum 3013-01-21) and are now shown; three front-end screens still read `registrationDate`; the lien and no-property searches use the contract date for every origin and were not changed.
-- **Next:** the front-end screens, if approved; then the checks before the real load.
+- **L30** (2026-12-28, verbatim): "se puede tener un script para ejecutar esto, normal mente me pasan el dump por drive lo descargo a mi maquina, podemos dejar un script o algo por si algun dia lo necesita hacer alguien mas, nomas descargue el proyecto, ponga el dump en una carpeta del proyecto y ejecute? si se puede hay que agregar esto a sir migracion"; then: "este se necesita un nuevo repositorio en github verdad? si es asi agrega un readme con todas las instrucciones". Results:
+  - `migrar.sh` runs undo, load and reconciliation in one transaction. Real dump on a copy of `ifreo`: same rows as the dump in the 30 tables, 868,631 records, 19,020,765 documents, 0 differences, same content as the previous load, 121 application records kept. A run cancelled in the last check left the copy as it was.
+  - Fixed in `oracle.sh`: `start` could wait forever (`grep -q` with `pipefail`), and `load` now runs ANALYZE (the document reconciliation went from over 16 minutes, cancelled, to 2 min 18 s).
+  - The full run was done in two parts: dump to `sir_raw` before the ANALYZE change, then `load` and `--solo-cargar` after it.
+  - Not tested on Linux.
+- **Next:** private GitHub repository, if approved, without this log; the front-end screens, if approved; then the checks before the real load.
