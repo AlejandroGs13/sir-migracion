@@ -29,7 +29,7 @@ echo "OK rerun"
 
 # Load: small catalogs with real rows, so that foreign keys are checked.
 pg_dump -a -x -O --disable-triggers -t catalogs.secciones -t catalogs.origen -t catalogs.oficinasm -t catalogs.tipo_interesado \
-    -t catalogs.tipo_solicitante -t catalogs.tipo_notario "${IFREO_DB:-ifreo}" | run >/dev/null
+    -t catalogs.tipo_solicitante -t catalogs.tipo_notario -t catalogs.tipo_documento "${IFREO_DB:-ifreo}" | run >/dev/null
 run -f test/20_carga_fixture.sql
 run -1 -f 10_validacion.sql >/dev/null
 content() { run -At -c "SELECT relname || ' ' || (xpath('/row/c/text()', query_to_xml('SELECT count(*) c FROM service_record.' || relname, false, true, '')))[1]
@@ -117,6 +117,41 @@ run -1 -f 80_conciliacion.sql >/dev/null
 detects "wrong link"   "UPDATE $S.antecedentes SET antecedente_registro_id = $APP WHERE antecedente_registro_id IS NOT NULL"
 psql -X -q -d "$DB" -f 30_antecedentes.sql >/dev/null 2>&1 && { echo "30 ran without -1" >&2; exit 1; }
 [ "$(links)" = "$before" ] || { echo "30 without -1 changed data" >&2; exit 1; }
+
+# Documents: load, reload, reconciliation, refusals and rollback.
+run -f test/40_documentos_fixture.sql
+undocumented=$(content)
+docs() { run -At -c "SELECT * FROM service_record.tramite_documentos ORDER BY id"; }
+run -1 -f 40_documentos.sql >/dev/null
+run -f test/40_documentos_test.sql
+before=$(docs); run -1 -f 40_documentos.sql >/dev/null
+[ "$(docs)" = "$before" ] || { echo "second document load wrote rows" >&2; exit 1; }
+run -1 -f 85_conciliacion_documentos.sql >/dev/null
+D="$S.tramite_documentos"
+detects_doc() { if run -1 -c "$2" -f 85_conciliacion_documentos.sql >/dev/null 2>&1; then echo "document reconciliation missed: $1" >&2; exit 1; fi; }
+detects_doc "lost page"      "DELETE FROM $D WHERE numero_pagina = 10"
+detects_doc "wrong file"     "UPDATE $D SET nombre_archivo = 'x.jpg' WHERE numero_pagina = 10"
+detects_doc "wrong record"   "UPDATE $D SET servicio_id = $B WHERE nombre_documento = 'FIRMADO'"
+detects_doc "extra page"     "INSERT INTO $D (servicio_id, nombre_documento) VALUES ($B, 'NEW')"
+detects_doc "wrong folder"   "UPDATE $D SET ruta_directorio = 'x' WHERE numero_pagina = 10"
+refuses_doc() {
+    local out
+    if out=$(run -1 -c "$RELLENO" -c "$OFF" -c "$2" -c "SET LOCAL session_replication_role = origin" -f 91_revertir_documentos.sql 2>&1); then echo "document rollback accepted: $1" >&2; exit 1; fi
+    [[ $out == *"nothing was deleted"* ]] || { echo "$1: $out" >&2; exit 1; }
+}
+refuses_doc "page edited"    "UPDATE $D SET nombre_archivo = 'x.jpg' WHERE numero_pagina = 10"
+refuses_doc "page deleted"   "DELETE FROM $D WHERE numero_pagina = 10"
+refuses_doc "clean version"  "INSERT INTO $S.acervo_versiones SELECT (jsonb_populate_record(NULL::$S.acervo_versiones, relleno || jsonb_build_object('servicio_id', $B, 'nombre_documento', 'Registro'))).* FROM pg_temp.relleno('acervo_versiones')"
+refuses "documents still loaded" "SELECT 1"
+for f in 40_documentos 91_revertir_documentos; do psql -X -q -d "$DB" -f $f.sql >/dev/null 2>&1 && { echo "$f ran without -1" >&2; exit 1; }; done
+[ "$(docs)" = "$before" ] || { echo "a refused document rollback changed data" >&2; exit 1; }
+run -1 -f 91_revertir_documentos.sql >/dev/null
+[ "$(content)" = "$undocumented" ] || { echo "document rollback left rows" >&2; exit 1; }
+[ "$(run -At -c "SELECT count(*) FROM $D WHERE nombre_documento = 'APP'")" = 1 ] || { echo "document rollback deleted an application row" >&2; exit 1; }
+run -1 -f 40_documentos.sql >/dev/null
+run -f test/40_documentos_test.sql
+run -1 -f 91_revertir_documentos.sql >/dev/null
+echo "OK documents"
 
 run -1 -f 90_revertir_carga.sql >/dev/null
 [ "$(content)" = "$empty" ] || { echo "rollback left rows:" >&2; diff <(echo "$empty") <(content) >&2; exit 1; }

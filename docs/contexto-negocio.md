@@ -410,6 +410,19 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 | `BackGroundInfoRepository.findGravamensByAntecedentScope` and its paged version match by text when there is no link, and do not filter `activo` | 30,029 inactive section II copies were listed as extra liens, not cancelled, on 24,502 properties. Fixed in ifreo-back (local branch): the three lien queries skip inactive records |
 | `interesado.registro_servicio_id` has no index | Each read of a record's parties scans the whole table (1.4 M rows). Fixed in ifreo-back V284 (local branch): 35 ms to 0.04 ms |
 
+### Documents
+
+`imx_documento` + `imx_pagina` + `imx_volumen` -> `service_record.tramite_documentos`, one row per page, matched by table name and `id_gabinete`. Same columns, order and rows as `mig_documentos` (V101).
+
+| Case | Rows | What the load does |
+|---|---|---|
+| Pages renamed in the volume (`nom_archivo_org` and `nom_archivo_vol` differ in more than the extension) | 20,151 | Uses the name in the volume. The previous procedure kept the original name |
+| `.xml` and `.pdf` pages whose volume name is `.tif` | 1.36 M | Keeps the original name, as before. **Not confirmed**: the application only turns `.jpg` into `.tif`, so if the file server has them as `.tif` they will not open. Check a few in the file server |
+| Documents without pages | 19,221 | One row without file, as before |
+| Documents of rows that are not migrated (certificates, commerce, index, cabinet -1) | 1.13 M | Not loaded |
+| Records without any document | 641 records | Nothing to load |
+| Two documents with the same name in one record | 86,100 records | Loaded, as before. The application groups by name and sorts by page, so their pages are shown mixed. The row id keeps the right order (folder, document, page) |
+
 Defects of the previous procedures that the new scripts do not repeat:
 
 | Previous defect | Now |

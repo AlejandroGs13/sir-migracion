@@ -23,7 +23,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T5 | S2, S4 | inline | done | `sql/00_esquemas.sql`: schemas `sir_staging`, `sir_migracion`; tables `tabla_origen`, `lote`, `migracion`, `incidencias`. RED then GREEN with `sql/test/00_esquemas_test.sql` on a scratch clone, rerun is a no-op; applied to local `ifreo`. |
 | T6 | S4 | inline | done | `sql/10_validacion.sql` -> `sir_staging.registro` (868,631 rows) + `sir_migracion.incidencias`. RED then GREEN with `sql/test/run.sh`; rerun keeps solved findings; full run on local `ifreo` in 75 s. Act equivalences wait for the reviewed CSV. |
 | T7a | S4 | inline | done | `sql/20_carga.sql`, `sql/80_conciliacion.sql`, `sql/90_revertir_carga.sql`. RED then GREEN with `sql/test/run.sh`. Trial copy: 868,631 records, 0 differences, full rollback leaves the application data identical. Loaded in local `ifreo`. |
-| T7b | S4 | inline | pending | Documents: 3.7 M documents and 20 M pages in `sir_local`. |
+| T7b | S4 | inline | done | `sql/40_documentos.sql`, `85`, `91`: 19,020,765 rows for 867,990 records in local `ifreo`. RED then GREEN with `sql/test/run.sh`; reconciliation without differences in any record; full rollback (91, 90) rehearsed at full size and undone. |
 | T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
 | T9 | S4 | inline | pending | Acceptance: reconciliation, rerun, rollback, traslative history sample. |
 
@@ -91,4 +91,5 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Recheck of `d8b894c`: passed on its five points. Its last advisory (writes to tables without foreign key during a rollback) is closed with a lock on those tables.
   - T8: only active records with exactly one active match are linked. Effects on the application are in `docs/contexto-negocio.md`, "How the application reads the migrated data"; they need changes in ifreo-back.
   - 2026-12-28, user: "Hacé los dos arreglos". Done in ifreo-back, local branch `feature/sir-migracion-fuera-de-flyway`: lien queries skip inactive records (30,188 SIR rows hidden, 0 from the application) and V284 indexes `interesado.registro_servicio_id`. Suite: 814 of 815; the failure (`NotaryActivationPostgresIntegrationTest`) is also in the base commit. The 100-act history limit is left for the team.
-- **Next:** T7b (documents).
+- **L27** (2026-12-28, verbatim): "Sí, seguí" (load of documents). The export cut numbers longer than 10 digits: 16 pages with an impossible cabinet, none of a migrated record; `oracle.sh` now sets NUMWIDTH 38 (not run again). The register tables only have short integer ids as numbers, so they are not affected.
+- **Next:** T9 (acceptance).

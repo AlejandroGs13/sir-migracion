@@ -35,7 +35,10 @@ psql -X -1 -v ON_ERROR_STOP=1 -f sql/00_esquemas.sql           # control tables
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/10_validacion.sql         # sir_raw -> sir_staging + findings, ~75 s
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/20_carga.sql              # sir_staging -> service_record, ~3 min (-v tabla=imxac: one table)
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/30_antecedentes.sql       # links antecedents, after loading every table
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/40_documentos.sql         # scanned documents, 19 M rows, ~6 min
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/80_conciliacion.sql       # SIR against IFREO, 24 checks; changes nothing, fails if anything differs
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/85_conciliacion_documentos.sql  # documents of SIR against IFREO
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/91_revertir_documentos.sql  # undo the documents; always before 90
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/90_revertir_carga.sql     # undo the load, ~90 s (-v lote=N: one batch); needs a superuser
 sql/test/run.sh                                                # all tests, in a scratch database
 ```
@@ -44,7 +47,9 @@ The load skips rows that are already loaded and never updates them: to load corr
 
 The scripts refuse to run without `-1`.
 
-Scanned documents are not loaded yet. After linking antecedents, a single batch can no longer be reverted if other batches point to it: revert everything.
+Documents are names and paths only: the files stay in the SIR file server. While they load, the application can read documents but not write them.
+
+After linking antecedents, a single batch can no longer be reverted if other batches point to it: revert everything.
 
 Acts that SIR writes differently go in `sir_migracion.equivalencia_acto` (`sql/00_esquemas.sql`), then run the validation again.
 

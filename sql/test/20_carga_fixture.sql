@@ -39,3 +39,4 @@ INSERT INTO sir_raw.imxlibros01 (id_gabinete, tomo, registro, antecedentes) VALU
 INSERT INTO service_record.registro_servicio (seccion_id, folio, origen_id) VALUES (1, 'APP-1', 1);
 INSERT INTO service_record.pago (registro_servicio_id, folio) SELECT id, 'APP' FROM service_record.registro_servicio;
 INSERT INTO service_record.interesado (registro_servicio_id, nombre) SELECT id, 'APP' FROM service_record.registro_servicio;
+INSERT INTO service_record.tramite_documentos (servicio_id, nombre_documento) SELECT id, 'APP' FROM service_record.registro_servicio;

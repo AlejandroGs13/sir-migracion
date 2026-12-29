@@ -116,3 +116,18 @@ ON CONFLICT DO NOTHING;
 COMMENT ON SCHEMA sir_migracion IS 'Control de la migración manual de SIR (repositorio sir-migracion)';
 COMMENT ON SCHEMA sir_staging IS 'Datos de SIR tipados y validados, previos a la carga en IFREO';
 COMMENT ON COLUMN sir_migracion.incidencias.severidad IS 'error: dato comprobablemente incorrecto; observacion: dato por revisar que no es un error';
+
+-- Rows of service_record.tramite_documentos written by each batch of 40_documentos.sql.
+CREATE TABLE IF NOT EXISTS sir_migracion.lote_documentos (
+    lote_id   bigint PRIMARY KEY REFERENCES sir_migracion.lote (id),
+    primer_id integer NOT NULL,
+    ultimo_id integer NOT NULL,
+    filas     bigint NOT NULL,
+    huella    numeric NOT NULL
+);
+
+-- Rows and fingerprint of a range of documents, to notice any later change.
+CREATE OR REPLACE FUNCTION sir_migracion.huella_documentos(primero integer, ultimo integer, OUT filas bigint, OUT huella numeric)
+LANGUAGE sql STABLE SET datestyle = 'ISO' AS $$
+    SELECT count(*), coalesce(sum(hashtextextended(t::text, 0)), 0) FROM service_record.tramite_documentos t WHERE t.id BETWEEN primero AND ultimo
+$$;
