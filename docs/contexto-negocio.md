@@ -351,7 +351,34 @@ Conteos de tablas migrables (IMP): IMXLIBROS01 442,995; IMXOPERACION 364,044; IM
 - **Antecedentes sin oficina (AGR, "Resuelto")**: un administrador les asigna la oficina manualmente.
 - **Oficina de SIR (EST)**: "en el caso de las Oficinas Centrales, actualmente opera el Sistema Informatico Registral (SIR), mientras que en el resto de registradurias, opera el [...] (ERPP)".
 - **Unicidad (INC31, PRES)**: tomo+registro debe ser unico por seccion y tambien el folio SIR por seccion; es valido repetirlos entre secciones distintas. IMXLIBROS01 e IMXOPERACION se relacionan por TOMO y REGISTRO, IMXLIBROS01 es la tabla pivote y ambas "deberian mostrar la misma informacion".
-- **No leido**: `ACUERDO_IFREO.docx` (Confluence, pagina 957612033, 2026-06-30). Su indice incluye "2.1. Migracion de Datos desde SIR" y "2.2. Manejo de Duplicidades".
+
+---
+
+## ACUERDO_IFREO.docx (Confluence, pagina 957612033, 2026-06-30)
+
+La copia leida no tiene nombres, firmas ni fechas en "FIRMAS DE APROBACION": tratarla como acuerdo sin aprobacion confirmada.
+
+| Regla | Contenido |
+|---|---|
+| 2.2.2 | Duplicados: se muestran al usuario; el correcto pasa a ACTIVO y el otro a BAJA, con bitacora (usuario, fecha y hora) |
+| 2.3.3 | tipo_caso 1001-1009 se mapea a 1-9 con `ventanilla_unica = TRUE` |
+| 2.5.2 | A incidencia: anio de 2 digitos, fecha menor a 01/01/1900, fecha no valida |
+| 2.5.3 | A NULL: vacio, solo espacios, anio 0 |
+| 2.5.6 | Fecha de registro = fecha de migracion |
+| 2.6.1 | Notario 0, 00, 000, 0000 = foraneo, a incidencia |
+| 2.6.2, 2.6.6 | Todos los volumenes y todos los pagos, a incidencia |
+| 2.6.4, 2.6.5 | Acto o reserva fuera de catalogo, a incidencia |
+| 2.7.6 | Registro historico sin formato `AAAA-n`, a incidencia |
+| 3.1.1 | "Antecedente no localizado" es incidencia |
+| 3.1.3 | No se puede iniciar un tramite si su antecedente tiene alguna incidencia |
+| 3.1.4 | Si se permite iniciarlo, con notificacion visual (contradice 3.1.3) |
+| 3.3 | Seccion I ACTIVO si nadie la cita como antecedente; las demas INACTIVO. El acuerdo de 2026-09-22 es posterior: nacen sin estado |
+
+Contraste con los datos (IMXLIBROS01 + IMXOPERACION, 863,711 filas; las otras tablas de seccion no se midieron):
+
+- 798,190 filas (92.4%) tendrian al menos una incidencia por volumen, pago, notario 0 o fecha. Con 2.7.6 serian todas: ningun registro tiene formato `AAAA-n`.
+- Anio de 2 digitos: 144,701 filas de IMXLIBROS01 (31.8%) y 24 de IMXOPERACION.
+- 2.2.3 dice que solo IMXOPERACION usa tomo UNICO, pero IMXLIBROS01 tiene 125,982 filas con UNICO. Casi coincide con los 125,171 gemelos de la seccion I: apunta a que son las copias manuales (inferencia, no confirmada).
 
 ---
 

@@ -61,4 +61,9 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Section I, 1-to-1 twins (125,171): 122,883 (98.2%) have the same acto, parties, notario, volumen, instrumento and antecedentes (punctuation ignored); 2,288 differ. 97 more keys have several rows in one table. Proposal, pending approval: load identical twins once, load both and raise "Duplicidad" for the rest.
   - `[CANCELADO]` in a party name appears in one IMXLIBROS01 row only: not a usable marker.
 - **L21** (2026-12-28): origin/develop now has its own V282 (offices catalog), so ours must become V283 before merging.
-- **Next:** approve the twin rule; read ACUERDO_IFREO.docx; renumber V282; then T5.
+- **L22** (2026-12-28, verbatim): "Sí, descargalo" (ACUERDO_IFREO.docx, 34 KB). Read in full; rules and data contrast in `docs/contexto-negocio.md`. The copy is unsigned.
+  - Answers: 2-digit years, dates before 1900, notario 0, EX/EZ registros and antecedents not found go to incidents; year 0 becomes NULL.
+  - Conflict: 3.1.3 blocks a case whose antecedent has an incident, 3.1.4 allows it with a warning. With the incident rules as written, at least 92.4% of the measured rows would have one.
+  - Not covered: future dates, damaged encoding, documents with id_gabinete -1, antecedent with several matches, `ACTIVO = 'N'`.
+  - Proposal, pending approval: informative observation for volumen, pago and registro format; real incident only for verifiable errors.
+- **Next:** business decision on blocking (3.1.3 or 3.1.4) and on the twin rule; renumber V282 to V283; then T5.
