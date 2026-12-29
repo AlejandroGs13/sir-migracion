@@ -405,7 +405,9 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 
 | Where (ifreo-back) | Effect with SIR loaded |
 |---|---|
-| `HistorySearch`: inactive records are shown as `CANCELLED` | Inactive copies are not linked, otherwise each act would appear twice |
+| `HistorySearch`: inactive records are shown as `CANCELLED` | Inactive copies are not linked, otherwise each act would appear twice. The searched act is matched by text, so its own inactive copy does appear, as cancelled |
+| `HistorySearch`, `RegistryEntrySearch` and `CertificateSelectionResolver` take the inscription date from `fecha_registro` | `fecha_registro` is the migration date (business rule), so every migrated act shows the day of the load as its inscription date, also in the certificate. The real date is in `finscripcion` (604,771 of 868,631 records), which the application does not read. **Open**: needs a change in ifreo-back. The reports are not affected, they only count origin SIFREO |
+| `HistorySearch` requires an act of the catalog | Section I records without act are left out of the history: 31,934, of which 684 are in the middle of a chain. The rest of the chain is still shown |
 | `HistorySearch.MAX_HISTORY_SIZE = 100`, counting every ancestor and descendant | 167 groups (49,066 records) reach the limit, so their history returns an error. Following only ancestors, the longest chain has 11 links |
 | `BackGroundInfoRepository.findGravamensByAntecedentScope` and its paged version match by text when there is no link, and do not filter `activo` | 30,029 inactive section II copies were listed as extra liens, not cancelled, on 24,502 properties. Fixed in ifreo-back (local branch): the three lien queries skip inactive records |
 | `interesado.registro_servicio_id` has no index | Each read of a record's parties scans the whole table (1.4 M rows). Fixed in ifreo-back V284 (local branch): 35 ms to 0.04 ms |

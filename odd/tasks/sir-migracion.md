@@ -25,7 +25,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T7a | S4 | inline | done | `sql/20_carga.sql`, `sql/80_conciliacion.sql`, `sql/90_revertir_carga.sql`. RED then GREEN with `sql/test/run.sh`. Trial copy: 868,631 records, 0 differences, full rollback leaves the application data identical. Loaded in local `ifreo`. |
 | T7b | S4 | inline | done | `sql/40_documentos.sql`, `85`, `91`: 19,020,765 rows for 867,990 records in local `ifreo`. RED then GREEN with `sql/test/run.sh`; reconciliation without differences in any record; full rollback (91, 90) rehearsed at full size and undone. |
 | T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
-| T9 | S4 | inline | pending | Acceptance: reconciliation, rerun, rollback, traslative history sample. |
+| T9 | S4 | inline | done, one open defect in ifreo-back | Application started from the local branch against local `ifreo`; V282, V283 and V284 applied; data identical before and after; reconciliation 80 and 85 without differences; detail, liens, documents and traslative history checked through the API. Open: inscription date (L28). |
 
 ## Log
 
@@ -94,4 +94,12 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 - **L27** (2026-12-28, verbatim): "Sí, seguí" (load of documents). The export cut numbers longer than 10 digits: 16 pages with an impossible cabinet, none of a migrated record; `oracle.sh` now sets NUMWIDTH 38 (not run again). The register tables only have short integer ids as numbers, so they are not affected.
   - Independent check of T8 and T7b: one blocker (a second run of `30` could store two records that name each other, when one link already existed) and minor gaps. Fixed test first: `30` also looks at stored links and skips inactive children, `80` detects pairs, `85` compares both dates and both paths, `40` rejects ids above the sequence, `91` tolerates new columns, `00` needs `-1`. In local `ifreo` a second run of `30` links 0 rows and every reconciliation is clean.
   - Accepted as is: `85` does not check the order of the row ids; `30` fills the empty link of an antecedent added by the application to a loaded record when it has the same text as SIR.
-- **Next:** T9 (acceptance).
+- **L28** (2026-12-28, verbatim): "Sí, arrancala", answering the proposal to start the application from the local branch against local `ifreo` for the final test. Results:
+  - Row counts of every `service_record` table, the 121 application records, the record fingerprints and the document fingerprint are the same before the start, after the migrations and at the end. 28 old routines gone, index created.
+  - Flyway stopped the first start: V158 and V222 were applied in local `ifreo` from locally edited files, so their checksums differ from develop. The test used a temporary copy of the migrations with those two files; `repair` was not run and validation stayed on.
+  - Liens: 1, 2 and 128 listed for the three properties checked, the active ones; 46 inactive copies hidden. Documents: 889 pages in four records, the same as in the database. The images were not opened, they are in the SIR file server.
+  - Traslative history: three chains return every expected act, with parties. Two more return "El historial supera los 100 actos" (known limit); one belongs to a group of 1,165 acts.
+  - Defect found: the history shows the load date as the inscription date of every act. See "How the application reads the migrated data".
+  - Not tested: the certificate PDF, the front end and the SIR file server.
+  - The test user, session and certificate were deleted.
+- **Next:** decide the inscription date in ifreo-back; then the checks before the real load.
