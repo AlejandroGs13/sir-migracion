@@ -407,8 +407,8 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 |---|---|
 | `HistorySearch`: inactive records are shown as `CANCELLED` | Inactive copies are not linked, otherwise each act would appear twice |
 | `HistorySearch.MAX_HISTORY_SIZE = 100`, counting every ancestor and descendant | 167 groups (49,066 records) reach the limit, so their history returns an error. Following only ancestors, the longest chain has 11 links |
-| `BackGroundInfoRepository.findGravamensByAntecedentScope` and its paged version match by text when there is no link, and do not filter `activo` | 30,029 inactive section II copies are listed as extra liens, not cancelled, on 24,502 properties |
-| `interesado.registro_servicio_id` has no index | About 250 ms to read the parties of one record |
+| `BackGroundInfoRepository.findGravamensByAntecedentScope` and its paged version match by text when there is no link, and do not filter `activo` | 30,029 inactive section II copies were listed as extra liens, not cancelled, on 24,502 properties. Fixed in ifreo-back (local branch): the three lien queries skip inactive records |
+| `interesado.registro_servicio_id` has no index | Each read of a record's parties scans the whole table (1.4 M rows). Fixed in ifreo-back V284 (local branch): 35 ms to 0.04 ms |
 
 Defects of the previous procedures that the new scripts do not repeat:
 

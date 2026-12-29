@@ -90,4 +90,5 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Known and accepted: two multi-operations of the same second both get the same children (22 headers), as before; 4 antecedents of sections 0, 11 and 21 stay only in the original row.
   - Recheck of `d8b894c`: passed on its five points. Its last advisory (writes to tables without foreign key during a rollback) is closed with a lock on those tables.
   - T8: only active records with exactly one active match are linked. Effects on the application are in `docs/contexto-negocio.md`, "How the application reads the migrated data"; they need changes in ifreo-back.
-- **Next:** T7b (documents), and the ifreo-back changes if the user approves them.
+  - 2026-12-28, user: "Hacé los dos arreglos". Done in ifreo-back, local branch `feature/sir-migracion-fuera-de-flyway`: lien queries skip inactive records (30,188 SIR rows hidden, 0 from the application) and V284 indexes `interesado.registro_servicio_id`. Suite: 814 of 815; the failure (`NotaryActivationPostgresIntegrationTest`) is also in the base commit. The 100-act history limit is left for the team.
+- **Next:** T7b (documents).
