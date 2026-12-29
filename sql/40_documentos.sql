@@ -38,6 +38,7 @@ LEFT JOIN sir_raw.imx_volumen v ON v.volumen = p.volumen
 WHERE NOT EXISTS (SELECT 1 FROM service_record.tramite_documentos t WHERE t.servicio_id = m.registro_servicio_id)
 ORDER BY m.registro_servicio_id, d.id_carpeta_padre::int, d.id_documento::int, p.numero_pagina::int;
 
+SELECT coalesce(max(id), 0) AS id_anterior FROM service_record.tramite_documentos \gset
 INSERT INTO service_record.tramite_documentos (servicio_id, id_documento, nombre_documento, id_tipo_documento, numero_pagina,
     nombre_archivo, ruta_base, ruta_directorio, fecha_creacion, fecha_modificacion)
 SELECT * FROM fila;  -- a temporary table is read in the order it was written
@@ -49,7 +50,7 @@ FROM lote_documentos_actual l
 CROSS JOIN (SELECT max(id) - (SELECT count(*) FROM fila)::int + 1 AS primero, max(id) AS ultimo FROM service_record.tramite_documentos) r
 CROSS JOIN LATERAL sir_migracion.huella_documentos(r.primero, r.ultimo) h
 WHERE EXISTS (SELECT 1 FROM fila);
-SELECT 1 / (filas = (SELECT count(*) FROM fila))::int AS ids_consecutivos  -- division by zero: the range has rows of others, or gaps
+SELECT 1 / (filas = (SELECT count(*) FROM fila) AND primer_id > :id_anterior)::int AS ids_consecutivos  -- division by zero: the range has rows of others, or gaps
 FROM sir_migracion.lote_documentos WHERE lote_id = (SELECT id FROM lote_documentos_actual);
 
 UPDATE sir_migracion.lote SET estado = 'terminado', fin = clock_timestamp(),

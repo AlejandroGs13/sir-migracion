@@ -85,7 +85,9 @@ CROSS JOIN LATERAL (VALUES
         CASE WHEN y.b IS NOT NULL THEN concat_ws(':', (ARRAY[1,4,6,NULL,8])[s.seccion_id], y.b) END), '')),
     ('antecedente',      ante.ante IS DISTINCT FROM s.antecedente_seccion_id || ';' || s.antecedente_tomo || ';' || s.antecedente_registro),
     ('enlace del antecedente', ante.padre_id IS NOT NULL
-        AND (NOT coalesce(q.activo, false) OR q.id = r.id OR concat_ws(';', q.seccion_id, q.tomo, q.registro) IS DISTINCT FROM ante.ante)),
+        AND (NOT coalesce(q.activo, false) OR q.id = r.id
+             OR EXISTS (SELECT 1 FROM service_record.antecedentes v WHERE v.registro_servicio_id = q.id AND v.antecedente_registro_id = r.id)
+             OR concat_ws(';', q.seccion_id, q.tomo, q.registro) IS DISTINCT FROM ante.ante)),
     ('operaciones hijas', hija.hijas IS DISTINCT FROM hija_sir.hijas)
 ) c(campo, distinto)
 GROUP BY 1;

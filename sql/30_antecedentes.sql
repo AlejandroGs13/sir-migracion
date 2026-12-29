@@ -27,15 +27,20 @@ JOIN service_record.antecedentes a ON a.registro_servicio_id = h.registro_servic
 JOIN sir_staging.registro d ON d.activo AND d.seccion_id = s.antecedente_seccion_id AND d.tomo = s.antecedente_tomo AND d.registro = s.antecedente_registro
 JOIN sir_migracion.migracion p ON p.tabla_origen = d.tabla_origen AND p.id_gabinete = d.id_gabinete
 JOIN service_record.registro_servicio r ON r.id = p.registro_servicio_id AND r.activo
+JOIN service_record.registro_servicio c ON c.id = h.registro_servicio_id AND c.activo
 WHERE s.activo AND s.antecedente_coincidencias = 1
   AND NOT EXISTS (SELECT 1 FROM sir_migracion.incidencias i WHERE i.tabla_origen = s.tabla_origen AND i.id_gabinete = s.id_gabinete
                   AND i.codigo = 'antecedente_seccion_no_permitida' AND NOT i.solventado);
 CREATE INDEX ON enlace (hijo);
 ANALYZE enlace;
 
--- A record cannot come from itself, nor two records from each other.
+-- A record cannot come from itself, nor two records from each other, whether the
+-- other link is new or was already stored.
 WITH circular AS (
-    DELETE FROM enlace e USING enlace o WHERE o.hijo = e.padre AND o.padre = e.hijo
+    DELETE FROM enlace e
+    WHERE e.hijo = e.padre
+       OR EXISTS (SELECT 1 FROM enlace o WHERE o.hijo = e.padre AND o.padre = e.hijo)
+       OR EXISTS (SELECT 1 FROM service_record.antecedentes a WHERE a.registro_servicio_id = e.padre AND a.antecedente_registro_id = e.hijo)
     RETURNING e.tabla_origen, e.id_gabinete
 )
 INSERT INTO sir_migracion.incidencias (tabla_origen, id_gabinete, lote_id, campo, valor_sir, codigo, severidad, mensaje)

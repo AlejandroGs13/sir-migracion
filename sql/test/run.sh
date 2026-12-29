@@ -115,6 +115,16 @@ before=$(links); run -1 -f 30_antecedentes.sql >/dev/null
 [ "$(links)" = "$before" ] || { echo "second linking changed data" >&2; exit 1; }
 run -1 -f 80_conciliacion.sql >/dev/null
 detects "wrong link"   "UPDATE $S.antecedentes SET antecedente_registro_id = $APP WHERE antecedente_registro_id IS NOT NULL"
+# 43 and 44 name each other. One of them is linked by hand and both findings are solved: the other one must stay without link.
+rec() { echo "(SELECT registro_servicio_id FROM sir_migracion.migracion WHERE tabla_origen = 'imxlibros01' AND id_gabinete = $1)"; }
+out=$(run -1 -c "UPDATE $S.antecedentes SET antecedente_registro_id = $(rec 43) WHERE registro_servicio_id = $(rec 44)" \
+    -c "UPDATE sir_migracion.incidencias SET solventado = true WHERE codigo = 'antecedente_circular'" -f 30_antecedentes.sql \
+    -c "DO \$\$ BEGIN RAISE EXCEPTION 'links of 43: %', (SELECT count(antecedente_registro_id) FROM $S.antecedentes WHERE registro_servicio_id = $(rec 43)); END \$\$" 2>&1) || true
+[[ $out == *"links of 43: 0"* ]] || { echo "rerun linked a pair: $out" >&2; exit 1; }
+out=$(run -1 -c "UPDATE $S.antecedentes SET antecedente_registro_id = NULL" -c "UPDATE $S.registro_servicio SET activo = false WHERE id = $(rec 41)" -f 30_antecedentes.sql \
+    -c "DO \$\$ BEGIN RAISE EXCEPTION 'links of 41: %', (SELECT count(antecedente_registro_id) FROM $S.antecedentes WHERE registro_servicio_id = $(rec 41)); END \$\$" 2>&1) || true
+[[ $out == *"links of 41: 0"* ]] || { echo "linked an inactive record: $out" >&2; exit 1; }
+detects "pair"         "UPDATE $S.antecedentes SET antecedente_registro_id = CASE registro_servicio_id WHEN $(rec 43) THEN $(rec 44) ELSE $(rec 43) END WHERE registro_servicio_id IN ($(rec 43), $(rec 44))"
 psql -X -q -d "$DB" -f 30_antecedentes.sql >/dev/null 2>&1 && { echo "30 ran without -1" >&2; exit 1; }
 [ "$(links)" = "$before" ] || { echo "30 without -1 changed data" >&2; exit 1; }
 
@@ -122,6 +132,9 @@ psql -X -q -d "$DB" -f 30_antecedentes.sql >/dev/null 2>&1 && { echo "30 ran wit
 run -f test/40_documentos_fixture.sql
 undocumented=$(content)
 docs() { run -At -c "SELECT * FROM service_record.tramite_documentos ORDER BY id"; }
+# Ids of others above the sequence would be taken as part of the batch.
+if run -1 -c "INSERT INTO $S.tramite_documentos (id, servicio_id) SELECT i, $APP FROM generate_series(101, 106) i" -f 40_documentos.sql >/dev/null 2>&1; then
+    echo "40 accepted ids above the sequence" >&2; exit 1; fi
 run -1 -f 40_documentos.sql >/dev/null
 run -f test/40_documentos_test.sql
 before=$(docs); run -1 -f 40_documentos.sql >/dev/null
@@ -134,6 +147,9 @@ detects_doc "wrong file"     "UPDATE $D SET nombre_archivo = 'x.jpg' WHERE numer
 detects_doc "wrong record"   "UPDATE $D SET servicio_id = $B WHERE nombre_documento = 'FIRMADO'"
 detects_doc "extra page"     "INSERT INTO $D (servicio_id, nombre_documento) VALUES ($B, 'NEW')"
 detects_doc "wrong folder"   "UPDATE $D SET ruta_directorio = 'x' WHERE numero_pagina = 10"
+detects_doc "date moved"     "UPDATE $D SET fecha_creacion = NULL, fecha_modificacion = fecha_creacion WHERE nombre_documento = 'INSTRUMENTO'"
+detects_doc "path split"     "UPDATE $D SET ruta_base = ruta_base || ruta_directorio, ruta_directorio = ''"
+detects_doc "double bars"    "UPDATE $D SET ruta_directorio = replace(ruta_directorio, '\\', '\\\\')"
 refuses_doc() {
     local out
     if out=$(run -1 -c "$RELLENO" -c "$OFF" -c "$2" -c "SET LOCAL session_replication_role = origin" -f 91_revertir_documentos.sql 2>&1); then echo "document rollback accepted: $1" >&2; exit 1; fi
@@ -143,6 +159,9 @@ refuses_doc "page edited"    "UPDATE $D SET nombre_archivo = 'x.jpg' WHERE numer
 refuses_doc "page deleted"   "DELETE FROM $D WHERE numero_pagina = 10"
 refuses_doc "clean version"  "INSERT INTO $S.acervo_versiones SELECT (jsonb_populate_record(NULL::$S.acervo_versiones, relleno || jsonb_build_object('servicio_id', $B, 'nombre_documento', 'Registro'))).* FROM pg_temp.relleno('acervo_versiones')"
 refuses "documents still loaded" "SELECT 1"
+out=$(run -1 -c "ALTER TABLE $D ADD nueva text" -f 91_revertir_documentos.sql -c "DO \$\$ BEGIN RAISE EXCEPTION 'reverted'; END \$\$" 2>&1) || true
+[[ $out == *reverted* ]] || { echo "a new empty column stops the document rollback: $out" >&2; exit 1; }
+psql -X -q -d "$DB" -f 00_esquemas.sql >/dev/null 2>&1 && { echo "00 ran without -1" >&2; exit 1; }
 for f in 40_documentos 91_revertir_documentos; do psql -X -q -d "$DB" -f $f.sql >/dev/null 2>&1 && { echo "$f ran without -1" >&2; exit 1; }; done
 [ "$(docs)" = "$before" ] || { echo "a refused document rollback changed data" >&2; exit 1; }
 run -1 -f 91_revertir_documentos.sql >/dev/null

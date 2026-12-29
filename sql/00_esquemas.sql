@@ -4,6 +4,8 @@
 --
 -- sirdba1_migracion (previous, Flyway-owned) is left untouched on purpose.
 
+\set ON_ERROR_STOP on
+SAVEPOINT exige_transaccion;  -- fails here, before any change, when -1 is missing
 SET client_min_messages = warning;
 
 CREATE SCHEMA IF NOT EXISTS sir_staging;    -- typed and validated SIR rows (phase 1)
@@ -129,5 +131,7 @@ CREATE TABLE IF NOT EXISTS sir_migracion.lote_documentos (
 -- Rows and fingerprint of a range of documents, to notice any later change.
 CREATE OR REPLACE FUNCTION sir_migracion.huella_documentos(primero integer, ultimo integer, OUT filas bigint, OUT huella numeric)
 LANGUAGE sql STABLE SET datestyle = 'ISO' AS $$
-    SELECT count(*), coalesce(sum(hashtextextended(t::text, 0)), 0) FROM service_record.tramite_documentos t WHERE t.id BETWEEN primero AND ultimo
+    SELECT count(*), coalesce(sum(hashtextextended(ROW(t.id, t.servicio_id, t.id_documento, t.nombre_documento, t.id_tipo_documento, t.numero_pagina,
+        t.nombre_archivo, t.ruta_base, t.ruta_directorio, t.fecha_creacion, t.fecha_modificacion)::text, 0)), 0)
+    FROM service_record.tramite_documentos t WHERE t.id BETWEEN primero AND ultimo
 $$;
