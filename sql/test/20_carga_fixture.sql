@@ -29,6 +29,12 @@ INSERT INTO sir_raw.imxoperacion (id_gabinete, tipo_caso, tomo, registro, acto, 
 INSERT INTO sir_raw.imxoperacion (id_gabinete, tipo_caso, acto, fprelacion) VALUES
     ('30', '9', NULL, '02/03/2020 09:00:00'), ('31', '1', 'DONACION', '02/03/2020 09:00:00');
 
+-- Antecedents: 41 -> 40 links; 42 is an inactive copy; 43 and 44 point at each other;
+-- 45 points at itself; 46 has two candidates (A3;1 is repeated).
+INSERT INTO sir_raw.imxlibros01 (id_gabinete, tomo, registro, antecedentes) VALUES
+    ('40', 'E1', '1', NULL), ('41', 'E1', '2', '1;E1;1'), ('42', 'UNICO', '522', '1;E1;1'),
+    ('43', 'E1', '3', '1;E1;4'), ('44', 'E1', '4', '1;E1;3'), ('45', 'E1', '5', '1;E1;5'), ('46', 'E1', '6', '1;A3;1');
+
 -- A record created by the application, which the migration must never touch.
 INSERT INTO service_record.registro_servicio (seccion_id, folio, origen_id) VALUES (1, 'APP-1', 1);
 INSERT INTO service_record.pago (registro_servicio_id, folio) SELECT id, 'APP' FROM service_record.registro_servicio;

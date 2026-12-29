@@ -25,7 +25,7 @@ WITH detalle AS (
 ), parte AS (
     SELECT registro_servicio_id, string_agg(concat_ws(':', tipo_interesado_id, nombre), '|' ORDER BY id) AS partes FROM service_record.interesado GROUP BY 1
 ), ante AS (
-    SELECT registro_servicio_id, string_agg(concat_ws(';', seccion_id, tomo, registro), '|') AS ante FROM service_record.antecedentes GROUP BY 1
+    SELECT registro_servicio_id, string_agg(concat_ws(';', seccion_id, tomo, registro), '|') AS ante, max(antecedente_registro_id) AS padre_id FROM service_record.antecedentes GROUP BY 1
 ), pagos AS (
     SELECT registro_servicio_id, string_agg(concat_ws('|', folio, monto::numeric, exento), '+') AS pago FROM service_record.pago GROUP BY 1
 ), hija AS (
@@ -50,6 +50,7 @@ LEFT JOIN service_record.solicitante n ON n.id = r.solicitante_id
 LEFT JOIN service_record.subdivision b ON b.id = r.subdivision_id
 LEFT JOIN parte ON parte.registro_servicio_id = r.id
 LEFT JOIN ante  ON ante.registro_servicio_id = r.id
+LEFT JOIN service_record.registro_servicio q ON q.id = ante.padre_id
 LEFT JOIN pagos ON pagos.registro_servicio_id = r.id
 LEFT JOIN hija  ON hija.registro_servicio_id = r.id
 LEFT JOIN hija_sir ON s.tabla_origen = 'imxoperacion' AND hija_sir.id_gabinete = s.id_gabinete
@@ -83,6 +84,8 @@ CROSS JOIN LATERAL (VALUES
         CASE WHEN y.a IS NOT NULL THEN concat_ws(':', (ARRAY[2,3,5,NULL,7])[s.seccion_id], y.a) END,
         CASE WHEN y.b IS NOT NULL THEN concat_ws(':', (ARRAY[1,4,6,NULL,8])[s.seccion_id], y.b) END), '')),
     ('antecedente',      ante.ante IS DISTINCT FROM s.antecedente_seccion_id || ';' || s.antecedente_tomo || ';' || s.antecedente_registro),
+    ('enlace del antecedente', ante.padre_id IS NOT NULL
+        AND (NOT coalesce(q.activo, false) OR q.id = r.id OR concat_ws(';', q.seccion_id, q.tomo, q.registro) IS DISTINCT FROM ante.ante)),
     ('operaciones hijas', hija.hijas IS DISTINCT FROM hija_sir.hijas)
 ) c(campo, distinto)
 GROUP BY 1;

@@ -69,6 +69,10 @@ CREATE INDEX IF NOT EXISTS incidencias_lote_idx ON sir_migracion.incidencias (lo
 -- The rollback compares it to know whether the application changed the record.
 ALTER TABLE sir_migracion.migracion ADD COLUMN IF NOT EXISTS huella numeric;
 
+CREATE OR REPLACE FUNCTION sir_migracion.huella_fila(j jsonb) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
+    SELECT hashtextextended(jsonb_strip_nulls(j)::text, 0)::numeric
+$$;
+
 -- Current fingerprint of the records of some batches. NULL columns do not count, so
 -- a new empty column in the application does not change it. It is a function with a
 -- text body on purpose: a view would block changes to the application tables.
@@ -93,7 +97,7 @@ LANGUAGE sql STABLE SET timezone = 'UTC' AS $$
         UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.antecedentes t ON t.registro_servicio_id = r.id
         UNION ALL SELECT r.id, to_jsonb(t) FROM r JOIN service_record.datos_operacion t ON t.registro_servicio_id = r.id
     )
-    SELECT id, sum(hashtextextended(jsonb_strip_nulls(j)::text, 0)) FROM fila GROUP BY id
+    SELECT id, sum(sir_migracion.huella_fila(j)) FROM fila GROUP BY id
 $$;
 
 -- SIR acts written differently from the IFREO catalog. By name, because catalog

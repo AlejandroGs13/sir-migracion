@@ -104,6 +104,20 @@ detects "subdivision"  "DELETE FROM $S.subdivision"
 detects "lost record"  "DELETE FROM $S.registro_servicio WHERE id = $B"
 echo "OK reconciliation"
 
+# Antecedents: links, a second run changes nothing, and earlier application changes stay visible.
+out=$(run -1 -c "INSERT INTO $S.interesado (registro_servicio_id, nombre) SELECT registro_servicio_id, 'NEW' FROM sir_migracion.migracion WHERE tabla_origen = 'imxoperacion' AND id_gabinete = 20" \
+    -f 30_antecedentes.sql -f 90_revertir_carga.sql 2>&1) && { echo "linking hid an application change" >&2; exit 1; }
+[[ $out == *"1 loaded records changed"* ]] || { echo "$out" >&2; exit 1; }
+run -1 -f 30_antecedentes.sql >/dev/null
+run -f test/30_antecedentes_test.sql
+links() { run -At -c "SELECT id, antecedente_registro_id FROM service_record.antecedentes ORDER BY 1" -c "SELECT sum(huella) FROM sir_migracion.migracion"; }
+before=$(links); run -1 -f 30_antecedentes.sql >/dev/null
+[ "$(links)" = "$before" ] || { echo "second linking changed data" >&2; exit 1; }
+run -1 -f 80_conciliacion.sql >/dev/null
+detects "wrong link"   "UPDATE $S.antecedentes SET antecedente_registro_id = $APP WHERE antecedente_registro_id IS NOT NULL"
+psql -X -q -d "$DB" -f 30_antecedentes.sql >/dev/null 2>&1 && { echo "30 ran without -1" >&2; exit 1; }
+[ "$(links)" = "$before" ] || { echo "30 without -1 changed data" >&2; exit 1; }
+
 run -1 -f 90_revertir_carga.sql >/dev/null
 [ "$(content)" = "$empty" ] || { echo "rollback left rows:" >&2; diff <(echo "$empty") <(content) >&2; exit 1; }
 run -1 -f 20_carga.sql >/dev/null

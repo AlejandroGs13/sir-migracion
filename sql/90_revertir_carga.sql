@@ -3,6 +3,9 @@
 -- a loaded record in any way, or anything else refers to it, nothing is deleted.
 -- Usage: psql -X -1 -v ON_ERROR_STOP=1 [-v lote=12] -f sql/90_revertir_carga.sql
 --
+-- Once antecedents are linked (30_antecedentes.sql), a batch that others point to
+-- can only be reverted together with them, that is, without -v lote.
+--
 -- Needs a superuser: foreign key triggers are off during the delete, because most
 -- of those columns have no index and each check would read a whole table. The
 -- checks below do that work once, before deleting.
@@ -21,7 +24,10 @@ SELECT pg_advisory_xact_lock(hashtext('sir_migracion.carga'));
 LOCK TABLE service_record.registro_servicio, service_record.solicitante, service_record.propiedad, service_record.subdivision,
     service_record.datos_arrendamiento, service_record.datos_sentencia, service_record.datos_anotacion_marginal,
     service_record.multiple_operaciones, service_record.pago, service_record.interesado, service_record.antecedentes,
-    service_record.datos_operacion IN EXCLUSIVE MODE;
+    service_record.datos_operacion,
+    -- these hold record ids without a foreign key, so they need their own lock
+    service_record.registro_servicio_asignacion, service_record.registro_servicio_life, service_record.acervo_versiones,
+    service_record.incidencias IN EXCLUSIVE MODE;
 
 CREATE TEMP TABLE lote_revertir ON COMMIT DROP AS
 SELECT id FROM sir_migracion.lote WHERE fase = 'carga' AND estado = 'terminado' AND :lote IN (0, id);
@@ -94,6 +100,7 @@ BEGIN
 END $$;
 
 DELETE FROM sir_migracion.migracion WHERE lote_id IN (SELECT id FROM lote_revertir);
-UPDATE sir_migracion.lote SET estado = 'revertido' WHERE id IN (SELECT id FROM lote_revertir);
+UPDATE sir_migracion.lote SET estado = 'revertido'
+WHERE id IN (SELECT id FROM lote_revertir) OR (:lote = 0 AND fase = 'antecedentes' AND estado = 'terminado');
 
 SELECT count(*) AS registros_revertidos FROM revertir;

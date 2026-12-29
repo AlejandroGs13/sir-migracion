@@ -24,7 +24,7 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
 | T6 | S4 | inline | done | `sql/10_validacion.sql` -> `sir_staging.registro` (868,631 rows) + `sir_migracion.incidencias`. RED then GREEN with `sql/test/run.sh`; rerun keeps solved findings; full run on local `ifreo` in 75 s. Act equivalences wait for the reviewed CSV. |
 | T7a | S4 | inline | done | `sql/20_carga.sql`, `sql/80_conciliacion.sql`, `sql/90_revertir_carga.sql`. RED then GREEN with `sql/test/run.sh`. Trial copy: 868,631 records, 0 differences, full rollback leaves the application data identical. Loaded in local `ifreo`. |
 | T7b | S4 | inline | pending | Documents: 3.7 M documents and 20 M pages in `sir_local`. |
-| T8 | S4 | inline | pending | Antecedent linking (507,257 with exactly one match). |
+| T8 | S4 | inline | done | `sql/30_antecedentes.sql`: 359,325 links in local `ifreo`, 343 circular ones reported (159 to themselves, 184 in pairs). RED then GREEN with `sql/test/run.sh`; reconciliation 24 checks in 0; all fingerprints match. |
 | T9 | S4 | inline | pending | Acceptance: reconciliation, rerun, rollback, traslative history sample. |
 
 ## Log
@@ -88,4 +88,6 @@ Delivery: ask-on-risk. Runner: psql scripts (`run.sh`); ifreo-back: `./mvnw test
   - Independent verification of `c080bdd`: blocker in the rollback. It trusted `registro_servicio.version`, which the backend does not raise when only a party, a payment or the property changes, so those edits would be lost silently. Fixed with a fingerprint per record, a scan of every reference (with and without foreign key) and stronger locks. Each reported case is now a test in `sql/test/run.sh`.
   - Also fixed: scripts run without `-1` did half of the work; the reconciliation skipped act, notary, reserva, dates, party types, children and missing rows (now 23 fields, all 0 in local `ifreo`); children of the 57 multi-operations without folio were named "1", "2" (163 rows corrected in local `ifreo`).
   - Known and accepted: two multi-operations of the same second both get the same children (22 headers), as before; 4 antecedents of sections 0, 11 and 21 stay only in the original row.
-- **Next:** T8 (link antecedents; must refresh `huella`), then T7b (documents).
+  - Recheck of `d8b894c`: passed on its five points. Its last advisory (writes to tables without foreign key during a rollback) is closed with a lock on those tables.
+  - T8: only active records with exactly one active match are linked. Effects on the application are in `docs/contexto-negocio.md`, "How the application reads the migrated data"; they need changes in ifreo-back.
+- **Next:** T7b (documents), and the ifreo-back changes if the user approves them.

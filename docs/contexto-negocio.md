@@ -401,6 +401,15 @@ Default rule for whatever the documents leave open (user decision, 2026-12-28).
 | Certificates (section VIII) | Not migrated: there is no procedure for tipo_caso 8/1008 (131,078 rows) |
 | Antecedent with an incident | Backend only returns a `hasReport` flag; no block found there (frontend not checked) |
 
+### How the application reads the migrated data
+
+| Where (ifreo-back) | Effect with SIR loaded |
+|---|---|
+| `HistorySearch`: inactive records are shown as `CANCELLED` | Inactive copies are not linked, otherwise each act would appear twice |
+| `HistorySearch.MAX_HISTORY_SIZE = 100`, counting every ancestor and descendant | 167 groups (49,066 records) reach the limit, so their history returns an error. Following only ancestors, the longest chain has 11 links |
+| `BackGroundInfoRepository.findGravamensByAntecedentScope` and its paged version match by text when there is no link, and do not filter `activo` | 30,029 inactive section II copies are listed as extra liens, not cancelled, on 24,502 properties |
+| `interesado.registro_servicio_id` has no index | About 250 ms to read the parties of one record |
+
 Defects of the previous procedures that the new scripts do not repeat:
 
 | Previous defect | Now |

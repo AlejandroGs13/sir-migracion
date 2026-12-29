@@ -34,16 +34,17 @@ oracle/oracle.sh load                                          # sir_raw in the 
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/00_esquemas.sql           # control tables
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/10_validacion.sql         # sir_raw -> sir_staging + findings, ~75 s
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/20_carga.sql              # sir_staging -> service_record, ~3 min (-v tabla=imxac: one table)
-psql -X -1 -v ON_ERROR_STOP=1 -f sql/80_conciliacion.sql       # SIR against IFREO, 23 fields; changes nothing, fails if anything differs
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/30_antecedentes.sql       # links antecedents, after loading every table
+psql -X -1 -v ON_ERROR_STOP=1 -f sql/80_conciliacion.sql       # SIR against IFREO, 24 checks; changes nothing, fails if anything differs
 psql -X -1 -v ON_ERROR_STOP=1 -f sql/90_revertir_carga.sql     # undo the load, ~90 s (-v lote=N: one batch); needs a superuser
 sql/test/run.sh                                                # all tests, in a scratch database
 ```
 
-The load skips rows that are already loaded and never updates them: to load corrected data, revert and load again. The rollback deletes nothing if the application changed a loaded record in any way (each one has a fingerprint, `sir_migracion.migracion.huella`) or if any other row refers to it. While it runs, the application can read but not write. Any later phase that changes loaded records must refresh their fingerprint.
+The load skips rows that are already loaded and never updates them: to load corrected data, revert and load again. The rollback deletes nothing if the application changed a loaded record in any way (each one has a fingerprint, `sir_migracion.migracion.huella`) or if any other row refers to it. Stop the application before reverting; reads go on, writes wait. Any later phase that changes loaded records must refresh their fingerprint.
 
 The scripts refuse to run without `-1`.
 
-Scanned documents and the links between antecedents are not loaded yet.
+Scanned documents are not loaded yet. After linking antecedents, a single batch can no longer be reverted if other batches point to it: revert everything.
 
 Acts that SIR writes differently go in `sir_migracion.equivalencia_acto` (`sql/00_esquemas.sql`), then run the validation again.
 
